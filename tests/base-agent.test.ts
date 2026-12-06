@@ -196,15 +196,18 @@ describe('BaseAgent', () => {
       agent['aiExecutor'] = mockExecutor;
       agent.setSessionId('test-session-error');
 
-      const result = await agent['executeAIWithErrorHandling']('Test prompt', 'Test personality', 'test-session-error', 'individual-thought', 'test');
-      expect(result).toBe('Error fallback response');
+      await expect(
+        agent['executeAIWithErrorHandling']('Test prompt', 'Test personality', 'test-session-error', 'individual-thought', 'test')
+      ).rejects.toThrow('AI execution failed: Test error');
 
-      // Check that error was logged
-      const logs = await agent['interactionLogger'].getSessionLogs('test-session-error');
-      const foundErrorLog = logs.find(log => log.error);
-      expect(foundErrorLog).toBeDefined();
-      expect(foundErrorLog?.status).toBe('error');
-      expect(foundErrorLog?.error).toContain('AI execution failed: Test error');
+      // Check that error was logged once without silent fallback return
+      expect(mockInteractionLogger.saveInteractionLog).toHaveBeenCalledTimes(1);
+      expect(mockInteractionLogger.saveInteractionLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'error',
+          error: expect.stringContaining('AI execution failed: Test error')
+        })
+      );
     });
 
     it('should ensure AI executor is properly cached after initialization', async () => {
@@ -268,22 +271,25 @@ describe('BaseAgent', () => {
       agent['aiExecutor'] = mockExecutor;
       agent.setSessionId('test-session-error-handling');
 
-      const result = await agent['executeAIWithErrorHandling'](
-        'Test prompt',
-        'test-session-error-handling',
-        'individual-thought',
-        'test operation'
+      await expect(
+        agent['executeAIWithErrorHandling'](
+          'Test prompt',
+          'Test personality',
+          'test-session-error-handling',
+          'individual-thought',
+          'test operation'
+        )
+      ).rejects.toThrow('AI execution failed: Test error with details');
+
+      // Check that error was logged once with proper status
+      expect(mockInteractionLogger.saveInteractionLog).toHaveBeenCalledTimes(1);
+      expect(mockInteractionLogger.saveInteractionLog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'error',
+          stage: 'individual-thought',
+          error: expect.stringContaining('AI execution failed: Test error with details')
+        })
       );
-
-      expect(result).toBe('Error fallback response');
-
-      // Check that error was logged with proper status
-      const logs = await agent['interactionLogger'].getSessionLogs('test-session-error-handling');
-      const foundErrorLog = logs.find(log => log.error);
-      expect(foundErrorLog).toBeDefined();
-      expect(foundErrorLog?.status).toBe('error');
-      expect(foundErrorLog?.error).toContain('AI execution failed: Test error with details');
-      expect(foundErrorLog?.stage).toBe('individual-thought');
     });
   });
 

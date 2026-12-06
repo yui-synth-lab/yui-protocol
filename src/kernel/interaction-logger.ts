@@ -18,6 +18,8 @@ export interface SimplifiedInteractionLog {
   provider?: string; // AIサービス名
   model?: string;     // モデル名
   tokensUsed?: number; // 実際に消費したトークン数（プロバイダが返す場合のみ）
+  isFallback?: boolean; // モック応答やフォールバック値で補完された呼び出しかどうか
+  parseFailed?: boolean; // 構造化応答のパースに失敗したかどうか
   // Facilitator-specific fields
   facilitatorAction?: string;
   facilitatorReasoning?: string;
@@ -43,6 +45,8 @@ export interface SessionTokenStats {
   totalTokens: number;
   totalCalls: number;
   failedCalls: number;
+  fallbackCalls: number;
+  parseFailures: number;
   byAgent: Record<string, { tokens: number; calls: number }>;
   byStage: Record<string, { tokens: number; calls: number }>;
   byModel: Record<string, { tokens: number; calls: number }>;
@@ -68,6 +72,8 @@ export class InteractionLogger {
         totalTokens: 0,
         totalCalls: 0,
         failedCalls: 0,
+        fallbackCalls: 0,
+        parseFailures: 0,
         byAgent: {},
         byStage: {},
         byModel: {}
@@ -77,6 +83,8 @@ export class InteractionLogger {
     const tokens = log.tokensUsed ?? 0;
     stats.totalCalls++;
     if (log.status !== 'success') stats.failedCalls++;
+    if (log.isFallback) stats.fallbackCalls++;
+    if (log.parseFailed) stats.parseFailures++;
     stats.totalTokens += tokens;
     const bump = (record: Record<string, { tokens: number; calls: number }>, key: string) => {
       if (!record[key]) record[key] = { tokens: 0, calls: 0 };

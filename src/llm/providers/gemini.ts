@@ -4,20 +4,35 @@ import {
 } from '@google/genai';
 
 export class GeminiExecutor extends AIExecutor {
-  private genai: GoogleGenAI;
-  private modelInstance: any;
+  private genai: GoogleGenAI | null;
   private apiKey: string;
 
   constructor(options: AIExecutorOptions) {
     super(options);
     this.apiKey = this.customConfig.apiKey || process.env.GEMINI_API_KEY || '';
-    this.genai = new GoogleGenAI({
-      apiKey: this.apiKey
-    });
+    this.genai = this.apiKey
+      ? new GoogleGenAI({ apiKey: this.apiKey })
+      : null;
   }
 
   async execute(prompt: string, personality: string): Promise<AIExecutionResult> {
     const startTime = Date.now();
+
+    if (!this.apiKey || !this.genai) {
+      const duration = Date.now() - startTime;
+      return {
+        content: this.generateFallbackResponse(prompt),
+        model: this.model,
+        duration,
+        success: false,
+        error: 'Gemini API key not configured',
+        errorDetails: {
+          type: 'AUTH_ERROR',
+          message: 'Gemini API key not configured'
+        }
+      };
+    }
+
     const contents = [
       ...(personality ? [{ role: 'model', parts: [{ text: personality }] }] : []),
       {
@@ -45,25 +60,45 @@ export class GeminiExecutor extends AIExecutor {
       topP: this.topP,
       topK: this.topK,
     };
-    const response = await this.genai.models.generateContentStream({
-      model: this.model, config,
-      contents
-    });
-    let content = '';
-    let tokensUsed: number | undefined;
-    for await (const chunk of response) {
-      content += chunk?.text || '';
-      // usageMetadata はストリーム終端のチャンクに載るため、見つかる度に上書きする
-      if (chunk?.usageMetadata?.totalTokenCount) {
-        tokensUsed = chunk.usageMetadata.totalTokenCount;
+
+    try {
+      const response = await this.genai.models.generateContentStream({
+        model: this.model,
+        config,
+        contents
+      });
+      let content = '';
+      let tokensUsed: number | undefined;
+      for await (const chunk of response) {
+        content += chunk?.text || '';
+        // usageMetadata はストリーム終端のチャンクに載るため、見つかる度に上書きする
+        if (chunk?.usageMetadata?.totalTokenCount) {
+          tokensUsed = chunk.usageMetadata.totalTokenCount;
+        }
       }
+      return {
+        content: this.sanitizeContent(content),
+        tokensUsed,
+        model: this.model,
+        duration: Date.now() - startTime,
+        success: true
+      };
+    } catch (error) {
+      const duration = Date.now() - startTime;
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      const errorStack = error instanceof Error ? error.stack : undefined;
+      return {
+        content: this.generateFallbackResponse(prompt),
+        model: this.model,
+        duration,
+        success: false,
+        error: errorMessage,
+        errorDetails: {
+          type: 'EXECUTION_ERROR',
+          message: errorMessage,
+          stack: errorStack
+        }
+      };
     }
-    return {
-      content: this.sanitizeContent(content),
-      tokensUsed,
-      model: this.model,
-      duration: Date.now() - startTime,
-      success: true
-    };
   }
 }

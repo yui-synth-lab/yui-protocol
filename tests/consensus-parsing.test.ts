@@ -77,6 +77,38 @@ Reasoning: High satisfaction`;
       expect(result.satisfactionLevel).toBe(5);
       expect(result.readyToMove).toBe(false);
       expect(result.hasAdditionalPoints).toBe(false);
+      expect(result.parseStatus).toBe('fallback');
+      expect(result.isFallback).toBe(true);
+    });
+
+    test('should recover fields from truncated JSON response (max_tokens cut-off)', () => {
+      const truncated = '```json\n{\n  "satisfaction": 8,\n  "readyToConclude": true,\n  "additionalPoints": false,\n  "questions": ["さらに深掘る点はあるか"],\n  "reasoning": "議論は十分に収束しつつあり、主要論点は整理されたため';
+
+      const result = (router as any).parseConsensusResponse(truncated, 'test-agent');
+
+      expect(result.satisfactionLevel).toBe(8);
+      expect(result.readyToMove).toBe(true);
+      expect(result.hasAdditionalPoints).toBe(false);
+      expect(result.questionsForOthers).toEqual(['さらに深掘る点はあるか']);
+      expect(result.reasoning).toContain('議論は十分に収束しつつあり');
+      expect(result.parseStatus).toBe('recovered');
+      expect(result.isFallback).toBe(false);
+    });
+
+    test('should mark complete JSON response as parsed and non-fallback', () => {
+      const complete = JSON.stringify({
+        satisfaction: 9,
+        readyToConclude: true,
+        additionalPoints: false,
+        reasoning: 'All key perspectives integrated.'
+      });
+
+      const result = (router as any).parseConsensusResponse(complete, 'test-agent');
+
+      expect(result.satisfactionLevel).toBe(9);
+      expect(result.readyToMove).toBe(true);
+      expect(result.parseStatus).toBe('parsed');
+      expect(result.isFallback).toBe(false);
     });
 
     test('should prioritize critical points over ready to conclude', () => {

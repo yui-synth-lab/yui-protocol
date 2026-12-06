@@ -165,9 +165,11 @@ describe('Early Exit Optimization', () => {
       // Should handle error and continue
       expect(result.length).toBe(5);
 
-      // Error case should have fallback values - adjust expectations to match actual behavior
-      expect(result[1].satisfactionLevel).toBe(5); // Fallback value
-      expect(result[1].readyToMove).toBe(true); // Actual fallback behavior
+      // Error case should not push toward convergence and must be flagged as error/fallback
+      expect(result[1].satisfactionLevel).toBe(5);
+      expect(result[1].readyToMove).toBe(false);
+      expect(result[1].parseStatus).toBe('error');
+      expect(result[1].isFallback).toBe(true);
       expect(result[1].reasoning).toContain('Error occurred during consensus');
     });
   });

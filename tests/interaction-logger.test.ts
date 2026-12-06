@@ -75,10 +75,10 @@ describe('InteractionLogger', () => {
     it('should save interaction log successfully', async () => {
       await logger.saveInteractionLog(mockLog);
 
-      expect(mockFs.mkdir).toHaveBeenCalledWith(expect.stringContaining('test-logs\\session-1'), { recursive: true });
-      expect(mockFs.mkdir).toHaveBeenCalledWith(expect.stringContaining('test-logs\\session-1\\individual-thought'), { recursive: true });
+      expect(mockFs.mkdir).toHaveBeenCalledWith(expect.stringMatching(/test-logs[\\/]session-1$/), { recursive: true });
+      expect(mockFs.mkdir).toHaveBeenCalledWith(expect.stringMatching(/test-logs[\\/]session-1[\\/]individual-thought$/), { recursive: true });
       expect(mockFs.writeFile).toHaveBeenCalledWith(
-        expect.stringContaining('test-logs\\session-1\\individual-thought\\agent-1.json'),
+        expect.stringMatching(/test-logs[\\/]session-1[\\/]individual-thought[\\/]agent-1\.json$/),
         expect.any(String),
         'utf8'
       );
@@ -92,11 +92,11 @@ describe('InteractionLogger', () => {
       await logger.saveInteractionLog(newLog);
 
       expect(mockFs.readFile).toHaveBeenCalledWith(
-        expect.stringContaining('test-logs\\session-1\\individual-thought\\agent-1.json'),
+        expect.stringMatching(/test-logs[\\/]session-1[\\/]individual-thought[\\/]agent-1\.json$/),
         'utf8'
       );
       expect(mockFs.writeFile).toHaveBeenCalledWith(
-        expect.stringContaining('test-logs\\session-1\\individual-thought\\agent-1.json'),
+        expect.stringMatching(/test-logs[\\/]session-1[\\/]individual-thought[\\/]agent-1\.json$/),
         JSON.stringify([mockLog, newLog], null, 2),
         'utf8'
       );

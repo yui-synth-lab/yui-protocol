@@ -52,13 +52,26 @@ const sharedOutputStorage = createDefaultOutputStorage(); // RAG自動インデ�
 const sharedInteractionLogger = new InteractionLogger();
 const sharedAgentManager = createDefaultAgentManager(sharedInteractionLogger);
 
+// v1 ルーターのステージ/エージェント間待機時間（ms）。NaN・負数は既定値 30000ms にフォールバック
+function parseRouterDelayMs(raw: string | undefined, fallback = 30000): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    console.warn(`[Server] Invalid ROUTER_DELAY_MS="${raw}", falling back to ${fallback}ms`);
+    return fallback;
+  }
+  return Math.floor(parsed);
+}
+
+const routerDelayMs = parseRouterDelayMs(process.env.ROUTER_DELAY_MS, 30000);
+
 // v1 ルーター
 const realtimeRouter = new YuiProtocolRouter(
   sharedSessionStorage,
   sharedOutputStorage,
   sharedInteractionLogger,
   {},
-  30000,
+  routerDelayMs,
   sharedAgentManager
 );
 
