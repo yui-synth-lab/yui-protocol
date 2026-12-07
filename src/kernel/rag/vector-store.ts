@@ -1,4 +1,4 @@
-import { connect, Table, Connection } from 'vectordb';
+import { connect, type Table, type Connection } from '@lancedb/lancedb';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import {
@@ -117,67 +117,86 @@ export class VectorStore {
 
     try {
       const topK = options.topK || 5;
+      const hasFilters = Boolean(
+        options.filters && (
+          (options.filters.sourceType && options.filters.sourceType.length > 0) ||
+          options.filters.agentId ||
+          options.filters.sessionId ||
+          options.filters.dateRange
+        )
+      );
+      const fetchLimit = hasFilters ? Math.max(topK * 4, 20) : topK + 1;
+      const distanceType: 'cosine' | 'dot' | 'l2' = this.config.distanceMetric === 'euclidean'
+        ? 'l2'
+        : (this.config.distanceMetric ?? 'cosine');
 
-      // Perform vector search
-      let query = this.table
-        .search(queryVector)
-        .limit(topK);
+      // Perform vector search using @lancedb/lancedb API
+      const results = await this.table
+        .vectorSearch(queryVector)
+        .distanceType(distanceType)
+        .limit(fetchLimit)
+        .toArray();
 
-      // Apply metadata filters if provided
-      if (options.filters) {
-        const filterConditions: string[] = [];
+      // Convert to RetrievalResult format, apply metadata & minScore filters
+      const retrievalResults: RetrievalResult[] = [];
+      for (const result of results as any[]) {
+        if (result.id === 'init') continue;
 
-        if (options.filters.sourceType && options.filters.sourceType.length > 0) {
-          const types = options.filters.sourceType.map(t => `'${t}'`).join(',');
-          filterConditions.push(`metadata->>'sourceType' IN (${types})`);
+        const metadata = typeof result.metadata === 'string'
+          ? JSON.parse(result.metadata)
+          : (result.metadata || {});
+
+        if (options.filters) {
+          if (
+            options.filters.sourceType &&
+            options.filters.sourceType.length > 0 &&
+            !options.filters.sourceType.includes(metadata.sourceType)
+          ) {
+            continue;
+          }
+          if (options.filters.agentId && metadata.agentId !== options.filters.agentId) {
+            continue;
+          }
+          if (options.filters.sessionId && metadata.sessionId !== options.filters.sessionId) {
+            continue;
+          }
+          if (options.filters.dateRange) {
+            const created = new Date(metadata.createdAt).getTime();
+            if (
+              created < options.filters.dateRange.start.getTime() ||
+              created > options.filters.dateRange.end.getTime()
+            ) {
+              continue;
+            }
+          }
         }
 
-        if (options.filters.agentId) {
-          filterConditions.push(`metadata->>'agentId' = '${options.filters.agentId}'`);
+        const score = this.convertDistanceToScore(Number(result._distance ?? 0));
+        if (options.minScore !== undefined && score < options.minScore) {
+          continue;
         }
 
-        if (options.filters.sessionId) {
-          filterConditions.push(`metadata->>'sessionId' = '${options.filters.sessionId}'`);
-        }
+        retrievalResults.push({
+          chunk: {
+            id: result.id,
+            content: result.text,
+            metadata: {
+              ...metadata,
+              createdAt: new Date(metadata.createdAt),
+              updatedAt: metadata.updatedAt ? new Date(metadata.updatedAt) : undefined
+            },
+            chunkIndex: metadata.chunkIndex,
+            totalChunks: metadata.totalChunks,
+            embedding: result.vector ? Array.from(result.vector) : undefined
+          },
+          score,
+          relevance: score
+        });
 
-        if (options.filters.dateRange) {
-          const start = options.filters.dateRange.start.toISOString();
-          const end = options.filters.dateRange.end.toISOString();
-          filterConditions.push(`metadata->>'createdAt' >= '${start}'`);
-          filterConditions.push(`metadata->>'createdAt' <= '${end}'`);
-        }
-
-        if (filterConditions.length > 0) {
-          const filterString = filterConditions.join(' AND ');
-          query = query.where(filterString);
+        if (retrievalResults.length >= topK) {
+          break;
         }
       }
-
-      const results = await query.execute();
-
-      // Convert to RetrievalResult format
-      const retrievalResults: RetrievalResult[] = results
-        .filter((r: any) => !options.minScore || r._distance >= options.minScore)
-        .map((result: any) => {
-          const metadata = JSON.parse(result.metadata);
-
-          return {
-            chunk: {
-              id: result.id,
-              content: result.text,
-              metadata: {
-                ...metadata,
-                createdAt: new Date(metadata.createdAt),
-                updatedAt: metadata.updatedAt ? new Date(metadata.updatedAt) : undefined
-              },
-              chunkIndex: metadata.chunkIndex,
-              totalChunks: metadata.totalChunks,
-              embedding: result.vector
-            },
-            score: this.convertDistanceToScore(result._distance),
-            relevance: this.convertDistanceToScore(result._distance)
-          };
-        });
 
       console.log(`[VectorStore] Found ${retrievalResults.length} results for query`);
       return retrievalResults;
@@ -195,8 +214,14 @@ export class VectorStore {
       throw new Error('Vector store not initialized');
     }
 
+    if (chunkIds.length === 0) {
+      return;
+    }
+
     try {
-      const deleteCondition = chunkIds.map(id => `id = '${id}'`).join(' OR ');
+      const deleteCondition = chunkIds
+        .map(id => `id = '${id.replace(/'/g, "''")}'`)
+        .join(' OR ');
       await this.table.delete(deleteCondition);
       console.log(`[VectorStore] Deleted ${chunkIds.length} chunks`);
     } catch (error) {

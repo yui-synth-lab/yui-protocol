@@ -27,7 +27,7 @@ src/
 - **Build**: Vite
 - **Backend**: Express + Socket.IO
 - **Frontend**: React
-- **RAG**: LanceDB (vectordb)
+- **RAG**: LanceDB (`@lancedb/lancedb`)
 - **Test**: Vitest
 
 ## Why (目的)
