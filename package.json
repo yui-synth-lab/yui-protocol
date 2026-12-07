@@ -3,11 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.28.2",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "dev:server": "node dist/server/index.js",
     "clean": "rimraf dist",
-    "build": "npm run check:deps && vite build && tsc -p tsconfig.server.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "build": "depcruise src --config .dependency-cruiser.cjs && vite build && tsc -p tsconfig.server.json",
     "preview": "vite preview",
     "test": "vitest --run",
     "check:deps": "depcruise src --config .dependency-cruiser.cjs",
@@ -32,7 +37,6 @@
   },
   "dependencies": {
     "@google/genai": "^1.37.0",
-    "@tailwindcss/line-clamp": "^0.4.4",
     "@tailwindcss/postcss": "^4.1.18",
     "@tailwindcss/typography": "^0.5.19",
     "@types/katex": "^0.16.8",
@@ -57,7 +61,7 @@
     "socket.io-client": "^4.8.3",
     "undici": "^7.18.2",
     "uuid": "^13.0.0",
-    "vectordb": "latest"
+    "vectordb": "^0.21.2"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
