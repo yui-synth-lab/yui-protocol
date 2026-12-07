@@ -79,6 +79,36 @@ describe('W-118 review regressions', () => {
       );
       expect(resTrueish.parseStatus).toBe('fallback');
       expect(resTrueish.isFallback).toBe(true);
+
+      const resNested = collector.parseConsensusResponse(
+        '{"reasoning":{"satisfaction":9,"readyToConclude":true',
+        'eiro-001'
+      );
+      expect(resNested.parseStatus).toBe('fallback');
+      expect(resNested.isFallback).toBe(true);
+
+      const resDuplicate = collector.parseConsensusResponse(
+        '{"satisfaction":9,"readyToConclude":true,"readyToConclude":false,',
+        'eiro-001'
+      );
+      expect(resDuplicate.parseStatus).toBe('fallback');
+      expect(resDuplicate.isFallback).toBe(true);
+
+      const resMissingVal = collector.parseConsensusResponse(
+        '{"satisfaction":9,"readyToConclude":true,"additionalPoints":,',
+        'eiro-001'
+      );
+      expect(resMissingVal.parseStatus).toBe('fallback');
+      expect(resMissingVal.isFallback).toBe(true);
+    });
+
+    it('rejects text satisfaction with non-10 denominator like 9/100', () => {
+      const res = collector.parseConsensusResponse(
+        'Satisfaction: 9/100\nReady to conclude: Yes',
+        'eiro-001'
+      );
+      expect(res.parseStatus).toBe('fallback');
+      expect(res.isFallback).toBe(true);
     });
 
     it('parses text "Ready to conclude: No, not yes" as false instead of substring matching "yes"', () => {
@@ -139,6 +169,48 @@ describe('W-118 review regressions', () => {
       ];
 
       const decision = judge.judge(votes, { shouldContinue: false, overallConsensus: 10 }, 5);
+      expect(decision.converged).toBe(false);
+    });
+
+    it('requires strict majority (>50%) for even participant counts (2/4 does NOT converge)', () => {
+      const judge = new ConvergenceJudge();
+      const votes: ConsensusIndicator[] = [
+        { agentId: 'a1', satisfactionLevel: 9, hasAdditionalPoints: false, questionsForOthers: [], readyToMove: true, reasoning: 'ok', parseStatus: 'parsed', isFallback: false },
+        { agentId: 'a2', satisfactionLevel: 9, hasAdditionalPoints: false, questionsForOthers: [], readyToMove: true, reasoning: 'ok', parseStatus: 'parsed', isFallback: false },
+        { agentId: 'a3', satisfactionLevel: 5, hasAdditionalPoints: false, questionsForOthers: [], readyToMove: false, reasoning: 'err', parseStatus: 'fallback', isFallback: true },
+        { agentId: 'a4', satisfactionLevel: 5, hasAdditionalPoints: false, questionsForOthers: [], readyToMove: false, reasoning: 'err', parseStatus: 'fallback', isFallback: true }
+      ];
+
+      const decision = judge.judge(votes, { shouldContinue: true, overallConsensus: 8.5 }, 3);
+      expect(decision.converged).toBe(false);
+    });
+
+    it('does NOT converge on high_satisfaction when early exit estimation occurred due to continuing majority', () => {
+      const judge = new ConvergenceJudge();
+      const votes: ConsensusIndicator[] = [
+        ...['a1', 'a2', 'a3'].map((agentId) => ({
+          agentId,
+          satisfactionLevel: 9,
+          hasAdditionalPoints: true,
+          questionsForOthers: [],
+          readyToMove: false,
+          reasoning: 'continue',
+          parseStatus: 'parsed' as const,
+          isFallback: false
+        })),
+        ...['a4', 'a5'].map((agentId) => ({
+          agentId,
+          satisfactionLevel: 9,
+          hasAdditionalPoints: true,
+          questionsForOthers: [],
+          readyToMove: false,
+          reasoning: 'Early exit estimated',
+          parseStatus: 'estimated' as const,
+          isFallback: true
+        }))
+      ];
+
+      const decision = judge.judge(votes, { shouldContinue: true, overallConsensus: 7.2 }, 3);
       expect(decision.converged).toBe(false);
     });
   });

@@ -127,4 +127,96 @@ describe('VectorStore (@lancedb/lancedb)', () => {
     });
     expect(empty).toHaveLength(0);
   });
+
+  it('migrates legacy LanceDB schema on open without losing recall or failing addChunks', async () => {
+    const legacyDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yui-lancedb-legacy-'));
+    try {
+      const { connect } = await import('@lancedb/lancedb');
+      const db = await connect(legacyDir);
+      const legacyRows = [
+        ...Array.from({ length: 230 }, (_, idx) => ({
+          id: `legacy-distractor-${idx}`,
+          vector: [1, 0, 0, 0],
+          text: `Legacy session chunk ${idx}`,
+          metadata: JSON.stringify({
+            source: `session-${idx}`,
+            sourceType: 'session-history',
+            sessionId: `session-${idx}`,
+            createdAt: '2026-12-01T00:00:00.000Z',
+            chunkIndex: idx,
+            totalChunks: 230
+          })
+        })),
+        {
+          id: 'legacy-target-local',
+          vector: [0, 1, 0, 0],
+          text: 'Legacy local-file target',
+          metadata: JSON.stringify({
+            source: 'legacy.md',
+            sourceType: 'local-file',
+            createdAt: '2026-12-02T00:00:00.000Z',
+            chunkIndex: 0,
+            totalChunks: 1
+          })
+        }
+      ];
+      await db.createTable('yui_knowledge', legacyRows);
+
+      const migratedStore = new VectorStore({
+        storePath: legacyDir,
+        embeddingDimension: 4,
+        embeddingProvider: 'local',
+        embeddingModel: 'test-model',
+        indexType: 'IVF_FLAT',
+        distanceMetric: 'cosine'
+      });
+      await migratedStore.initialize();
+
+      // Search with filter must find the single target among 230 closer distractors
+      const found = await migratedStore.search([1, 0, 0, 0], {
+        topK: 1,
+        filters: { sourceType: ['local-file'] }
+      });
+      expect(found).toHaveLength(1);
+      expect(found[0].chunk.id).toBe('legacy-target-local');
+
+      // Adding new chunks must succeed on the migrated schema
+      await migratedStore.addChunks([
+        {
+          id: 'post-migration-chunk',
+          content: 'Newly added after migration',
+          embedding: [0, 0, 1, 0],
+          chunkIndex: 0,
+          totalChunks: 1,
+          metadata: {
+            source: 'new.md',
+            sourceType: 'local-file',
+            createdAt: new Date('2026-12-03T00:00:00Z')
+          }
+        }
+      ]);
+      await migratedStore.close();
+
+      // Re-opening must preserve both migrated and newly added chunks
+      const reopened = new VectorStore({
+        storePath: legacyDir,
+        embeddingDimension: 4,
+        embeddingProvider: 'local',
+        embeddingModel: 'test-model',
+        indexType: 'IVF_FLAT',
+        distanceMetric: 'cosine'
+      });
+      await reopened.initialize();
+      const allLocal = await reopened.search([0, 0.5, 0.5, 0], {
+        topK: 5,
+        filters: { sourceType: ['local-file'] }
+      });
+      const ids = allLocal.map(r => r.chunk.id);
+      expect(ids).toContain('legacy-target-local');
+      expect(ids).toContain('post-migration-chunk');
+      await reopened.close();
+    } finally {
+      await fs.rm(legacyDir, { recursive: true, force: true });
+    }
+  });
 });

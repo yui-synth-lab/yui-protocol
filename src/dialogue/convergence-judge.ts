@@ -54,7 +54,7 @@ export class ConvergenceJudge {
     llmCallsSoFar?: number
   ): ConvergenceDecision {
     // パース不能フォールバック・推定票・エラーエントリを実測値平均から除外する一方、
-    // 定足数・過半数は全参加者数ベースで評価する
+    // 定足数・真の過半数は全参加者数ベース（Math.floor(n / 2) + 1）で評価する
     const totalParticipants = consensusData.length;
     const validConsensus = consensusData.filter(c => !c.isFallback && c.parseStatus !== 'error');
     const totalAgentsChecked = validConsensus.length;
@@ -62,28 +62,32 @@ export class ConvergenceJudge {
     const averageSatisfaction = totalAgentsChecked > 0
       ? validConsensus.reduce((sum, c) => sum + c.satisfactionLevel, 0) / totalAgentsChecked
       : 0;
-    const majorityThreshold = Math.ceil(totalParticipants / 2);
+    const majorityThreshold = Math.floor(totalParticipants / 2) + 1;
     const hasQuorum = totalParticipants > 0 && totalAgentsChecked >= majorityThreshold;
+    // 継続票過半数による早期終了が発生したラウンドでは通常収束させない
+    const hasEarlyExitEstimation = consensusData.some(c => c.parseStatus === 'estimated');
 
     const budgetExceeded =
       this.config.maxLlmCallsPerSession !== undefined &&
       llmCallsSoFar !== undefined &&
       llmCallsSoFar >= this.config.maxLlmCallsPerSession;
 
+    const canConvergeNormally = hasQuorum && !hasEarlyExitEstimation;
+
     const consensusConverged =
-      hasQuorum &&
+      canConvergeNormally &&
       dialogueState.overallConsensus >= this.config.convergenceThreshold &&
       round >= this.config.minRoundsForConvergence;
 
     const satisfactionConverged =
-      hasQuorum &&
+      canConvergeNormally &&
       averageSatisfaction >= this.config.highSatisfactionThreshold &&
       readyToMoveCount >= majorityThreshold &&
       round >= this.config.minRoundsForSatisfactionConvergence;
 
-    // 通常収束経路はすべて定足数（全参加者の過半数の有効票）を要求する（バジェット超過は別扱い）
+    // 通常収束経路はすべて真の過半数定足数＆非早期終了を要求する（バジェット超過は別扱い）
     const converged = budgetExceeded ||
-      (hasQuorum && (!dialogueState.shouldContinue || consensusConverged || satisfactionConverged));
+      (canConvergeNormally && (!dialogueState.shouldContinue || consensusConverged || satisfactionConverged));
 
     if (!converged) {
       return { converged: false, readyToMoveCount, averageSatisfaction, totalAgentsChecked, budgetExceeded: false };

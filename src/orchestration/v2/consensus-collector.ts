@@ -37,7 +37,7 @@ export class ConsensusCollector {
     // エージェントの順番をランダムにシャッフル
     const shuffledAgents = [...agents].sort(() => Math.random() - 0.5);
     const totalAgents = shuffledAgents.length;
-    const majorityThreshold = Math.ceil(totalAgents / 2); // 過半数
+    const majorityThreshold = Math.floor(totalAgents / 2) + 1; // 真の過半数
 
     log.info(`Starting optimized consensus gathering - checking up to ${totalAgents} agents, early exit at ${majorityThreshold} continuing votes`);
 
@@ -296,7 +296,7 @@ export class ConsensusCollector {
 
         if (trimmed.startsWith('Satisfaction:')) {
           const rawSat = trimmed.slice('Satisfaction:'.length).trim();
-          const match = rawSat.match(/^(-?\d+(?:\.\d+)?)(?:\s*\/\s*10)?\b/);
+          const match = rawSat.match(/^(-?\d+(?:\.\d+)?)(?:\s*\/\s*10)?(?:\s|$)/);
           if (match) {
             const num = Number(match[1]);
             if (Number.isFinite(num) && num >= 1 && num <= 10) {
@@ -398,19 +398,131 @@ export class ConsensusCollector {
   }
 
   /**
-   * 途中で切れた JSON（max_tokens 打ち切り等）から主要フィールドを正規表現で救出する。
-   * 厳格なトークン境界・範囲（1-10）・型・alias 整合性を満たさない場合は null を返し fallback へ落とす。
+   * 途中で切れた JSON（max_tokens 打ち切り等）からトップレベルのみを構造走査して主要フィールドを救出する。
+   * ネスト内キー・重複キー・値欠落・不正型・範囲外（1-10）・alias 矛盾を検出した場合は null を返し fallback へ落とす。
    */
   private recoverTruncatedJson(response: string, agentId: string): ConsensusIndicator | null {
-    // JSON オブジェクトの開始がない場合は対象外
-    if (!response.includes('{')) {
+    const startIdx = response.indexOf('{');
+    if (startIdx === -1) {
       return null;
     }
 
-    const extractRawValue = (key: string): string | undefined => {
-      const m = response.match(new RegExp(`"${key}"\\s*:\\s*([^,}\\n]+)`));
-      return m ? m[1].trim() : undefined;
+    const topLevelFields = new Map<string, string>();
+    const len = response.length;
+    let i = startIdx + 1;
+
+    const skipWs = () => {
+      while (i < len && /\s/.test(response[i])) i++;
     };
+
+    const readJsonString = (): { value: string; closed: boolean } | null => {
+      if (response[i] !== '"') return null;
+      i++; // opening quote
+      let out = '';
+      while (i < len) {
+        const ch = response[i];
+        if (ch === '\\') {
+          if (i + 1 >= len) return { value: out, closed: false };
+          const next = response[i + 1];
+          if (next === 'n') out += '\n';
+          else if (next === 't') out += '\t';
+          else if (next === 'r') out += '\r';
+          else out += next;
+          i += 2;
+          continue;
+        }
+        if (ch === '"') {
+          i++; // closing quote
+          return { value: out, closed: true };
+        }
+        out += ch;
+        i++;
+      }
+      return { value: out, closed: false };
+    };
+
+    while (i < len) {
+      skipWs();
+      if (i >= len || response[i] === '}') break;
+
+      // Expect top-level string key
+      if (response[i] !== '"') return null;
+      const keyRes = readJsonString();
+      if (!keyRes || !keyRes.closed) break; // truncated mid-key at EOF
+      const key = keyRes.value;
+
+      if (topLevelFields.has(key)) {
+        // Duplicate key at top level -> reject
+        return null;
+      }
+
+      skipWs();
+      if (i >= len) break; // truncated before ':'
+      if (response[i] !== ':') return null;
+      i++; // ':'
+      skipWs();
+      if (i >= len) {
+        // Truncated immediately after ':' without value
+        break;
+      }
+
+      const ch = response[i];
+      if (ch === ',' || ch === '}') {
+        // Explicit missing value like `"additionalPoints":,` -> invalid
+        return null;
+      }
+
+      if (ch === '"') {
+        const strVal = readJsonString();
+        if (!strVal) return null;
+        topLevelFields.set(key, JSON.stringify(strVal.value));
+        if (!strVal.closed) break;
+      } else if (ch === '{' || ch === '[') {
+        // Skip nested object/array while preserving raw slice for questions array
+        const valStart = i;
+        let depth = 0;
+        let inStr = false;
+        while (i < len) {
+          const c = response[i];
+          if (inStr) {
+            if (c === '\\') {
+              i += 2;
+              continue;
+            }
+            if (c === '"') inStr = false;
+          } else {
+            if (c === '"') inStr = true;
+            else if (c === '{' || c === '[') depth++;
+            else if (c === '}' || c === ']') {
+              depth--;
+              if (depth === 0) {
+                i++;
+                break;
+              }
+            }
+          }
+          i++;
+        }
+        topLevelFields.set(key, response.slice(valStart, i).trim());
+        if (depth > 0) break; // truncated inside nested container
+      } else {
+        // Primitive token (number, boolean, null)
+        const valStart = i;
+        while (i < len && response[i] !== ',' && response[i] !== '}' && !/\s/.test(response[i])) {
+          i++;
+        }
+        const rawToken = response.slice(valStart, i).trim();
+        if (!rawToken) return null;
+        topLevelFields.set(key, rawToken);
+      }
+
+      skipWs();
+      if (i < len && response[i] === ',') {
+        i++;
+      } else if (i < len && response[i] === '}') {
+        break;
+      }
+    }
 
     const parseStrictBoolToken = (raw: string | undefined): { present: boolean; value?: boolean; invalid: boolean } => {
       if (raw === undefined) return { present: false, invalid: false };
@@ -419,7 +531,7 @@ export class ConsensusCollector {
       return { present: true, invalid: true };
     };
 
-    const rawSat = extractRawValue('satisfaction');
+    const rawSat = topLevelFields.get('satisfaction');
     let satisfactionLevel = 5;
     let hasValidSat = false;
     if (rawSat !== undefined) {
@@ -430,17 +542,17 @@ export class ConsensusCollector {
       hasValidSat = true;
     }
 
-    const readyA = parseStrictBoolToken(extractRawValue('readyToConclude'));
-    const readyB = parseStrictBoolToken(extractRawValue('readyToMove'));
+    const readyA = parseStrictBoolToken(topLevelFields.get('readyToConclude'));
+    const readyB = parseStrictBoolToken(topLevelFields.get('readyToMove'));
     if (readyA.invalid || readyB.invalid) return null;
     if (readyA.present && readyB.present && readyA.value !== readyB.value) return null;
     const hasValidReady = readyA.present || readyB.present;
     const readyToMove = readyA.present ? (readyA.value as boolean) : readyB.present ? (readyB.value as boolean) : false;
 
     const addTokens = [
-      parseStrictBoolToken(extractRawValue('additionalPoints')),
-      parseStrictBoolToken(extractRawValue('anotherRoundValuable')),
-      parseStrictBoolToken(extractRawValue('hasAdditionalPoints'))
+      parseStrictBoolToken(topLevelFields.get('additionalPoints')),
+      parseStrictBoolToken(topLevelFields.get('anotherRoundValuable')),
+      parseStrictBoolToken(topLevelFields.get('hasAdditionalPoints'))
     ];
     if (addTokens.some(t => t.invalid)) return null;
     const presentAdd = addTokens.filter(t => t.present).map(t => t.value as boolean);
@@ -451,23 +563,22 @@ export class ConsensusCollector {
       return null;
     }
 
-    const reasonMatch = response.match(/"reasoning"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
-    const questionsMatch = response.match(/"questions"\s*:\s*\[([^\]]*)/);
-
     let reasoning = '';
-    if (reasonMatch) {
-      reasoning = reasonMatch[1]
-        .replace(/\\n/g, '\n')
-        .replace(/\\"/g, '"')
-        .replace(/\\\\/g, '\\')
-        .trim();
+    const rawReasoning = topLevelFields.get('reasoning');
+    if (rawReasoning && rawReasoning.startsWith('"')) {
+      try {
+        reasoning = String(JSON.parse(rawReasoning)).trim();
+      } catch {
+        reasoning = rawReasoning.replace(/^"|"$/g, '').trim();
+      }
     }
 
     const questionsForOthers: string[] = [];
-    if (questionsMatch) {
+    const rawQuestions = topLevelFields.get('questions');
+    if (rawQuestions && rawQuestions.startsWith('[')) {
       const itemRegex = /"((?:[^"\\]|\\.)+)"/g;
       let m: RegExpExecArray | null;
-      while ((m = itemRegex.exec(questionsMatch[1])) !== null) {
+      while ((m = itemRegex.exec(rawQuestions)) !== null) {
         questionsForOthers.push(m[1].replace(/\\"/g, '"').trim());
       }
     }

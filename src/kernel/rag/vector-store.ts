@@ -43,6 +43,7 @@ export class VectorStore {
       try {
         this.table = await this.db.openTable('yui_knowledge');
         console.log('[VectorStore] Opened existing table: yui_knowledge');
+        await this.migrateLegacyTableIfNeeded();
       } catch (error) {
         // Table doesn't exist, create it
         console.log('[VectorStore] Creating new table: yui_knowledge');
@@ -70,6 +71,64 @@ export class VectorStore {
       console.error('[VectorStore] Initialization failed:', error);
       throw new Error(`Failed to initialize vector store: ${error}`);
     }
+  }
+
+  /**
+   * Detect legacy LanceDB tables (id/vector/text/metadata only) and migrate them
+   * in-place by backfilling indexed metadata columns from the JSON metadata field.
+   */
+  private async migrateLegacyTableIfNeeded(): Promise<void> {
+    if (!this.db || !this.table) return;
+
+    const schema = await this.table.schema();
+    const fieldNames = new Set(schema.fields.map((f: { name: string }) => f.name));
+    const requiredColumns = ['sourceType', 'agentId', 'sessionId', 'createdAtMs'];
+    const missingColumns = requiredColumns.filter(col => !fieldNames.has(col));
+    if (missingColumns.length === 0) {
+      return;
+    }
+
+    console.log(`[VectorStore] Migrating legacy table schema (adding ${missingColumns.join(', ')})`);
+    const existingRows = (await this.table.query().toArray()) as any[];
+    const migratedRows = existingRows.map((row: any) => {
+      let metadata: Record<string, any> = {};
+      try {
+        metadata = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : (row.metadata || {});
+      } catch {
+        metadata = {};
+      }
+      const createdMs = metadata.createdAt ? new Date(metadata.createdAt).getTime() : 0;
+      return {
+        id: String(row.id),
+        vector: Array.from(row.vector || new Array(this.config.embeddingDimension).fill(0)),
+        text: String(row.text ?? ''),
+        sourceType: String(metadata.sourceType || 'custom'),
+        agentId: String(metadata.agentId || ''),
+        sessionId: String(metadata.sessionId || ''),
+        createdAtMs: Number.isFinite(createdMs) ? createdMs : 0,
+        metadata: typeof row.metadata === 'string' ? row.metadata : JSON.stringify(metadata)
+      };
+    });
+
+    if (migratedRows.length === 0) {
+      migratedRows.push({
+        id: 'init',
+        vector: new Array(this.config.embeddingDimension).fill(0),
+        text: 'Initialization document',
+        sourceType: 'custom',
+        agentId: '',
+        sessionId: '',
+        createdAtMs: 0,
+        metadata: JSON.stringify({
+          source: 'system',
+          sourceType: 'custom',
+          createdAt: new Date().toISOString()
+        })
+      });
+    }
+
+    this.table = await this.db.createTable('yui_knowledge', migratedRows, { mode: 'overwrite' });
+    console.log(`[VectorStore] Migrated ${migratedRows.length} rows to indexed metadata schema`);
   }
 
   /**

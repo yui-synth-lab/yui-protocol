@@ -205,24 +205,35 @@ export function createConsensusMessage(
     });
 
     // 議論継続の判断
-    const readyToMoveCount = agentConsensus.filter(a => a.readyToMove).length;
+    const validAgents = agentConsensus.filter(a => !a.isFallback && a.parseStatus !== 'error');
+    const readyToMoveCount = validAgents.filter(a => a.readyToMove).length;
     const totalAgents = agentConsensus.length;
+    const quorumThreshold = Math.floor(totalAgents / 2) + 1;
+    const hasQuorum = totalAgents > 0 && validAgents.length >= quorumThreshold;
 
     // Early exit したエージェントを識別
     const earlyExitAgents = agentConsensus.filter(a =>
-      a.reasoning?.includes('Early exit') || a.reasoning?.includes('estimated based on')
+      a.parseStatus === 'estimated' || a.reasoning?.includes('Early exit') || a.reasoning?.includes('estimated based on')
+    );
+    const invalidAgents = agentConsensus.filter(a =>
+      (a.isFallback || a.parseStatus === 'error') && a.parseStatus !== 'estimated'
     );
 
     content += `\n**議論の進行状況:**\n`;
+    content += `- 有効票: ${validAgents.length}/${totalAgents} エージェント（定足数: ${quorumThreshold}）\n`;
     content += `- 次へ進む準備完了: ${readyToMoveCount}/${totalAgents} エージェント\n`;
-    content += `- 追加議論希望: ${agentConsensus.filter(a => a.additionalPoints).length} エージェント\n`;
+    content += `- 追加議論希望: ${validAgents.filter(a => a.additionalPoints).length} エージェント\n`;
 
     if (earlyExitAgents.length > 0) {
-      const actualResponseCount = totalAgents - earlyExitAgents.length;
-      content += `\n*📊 注: ${earlyExitAgents.length}名のエージェントは早期終了により、${actualResponseCount}名の平均値に基づく推定値を使用*\n`;
+      content += `\n*📊 注: ${earlyExitAgents.length}名のエージェントは早期終了により推定値を使用*\n`;
+    }
+    if (invalidAgents.length > 0) {
+      content += `\n*⚠️ 注: ${invalidAgents.length}名のエージェントの応答は無効/フォールバックとして除外*\n`;
     }
 
-    if (overallConsensus >= 8.0) {
+    if (!hasQuorum || earlyExitAgents.length > 0) {
+      content += `\n⚠️ **定足数未達 / 継続多数** - 現在の票構成では収束できません（議論継続）`;
+    } else if (overallConsensus >= 8.0) {
       content += `\n✅ **高い合意達成** - 収束可能な状況です`;
     } else if (overallConsensus >= 6.0) {
       content += `\n⚖️ **中程度の合意** - もう少し議論が必要かもしれません`;

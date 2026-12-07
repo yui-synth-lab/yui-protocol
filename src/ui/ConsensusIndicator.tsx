@@ -62,12 +62,31 @@ const ConsensusIndicator: React.FC<ConsensusIndicatorProps> = ({
       </div>
 
       {/* Expanded Details */}
-      {expanded && (
+      {expanded && (() => {
+        const validAgents = consensusData.filter(a => !a.isFallback && a.parseStatus !== 'error');
+        const validAvg = validAgents.length > 0
+          ? validAgents.reduce((sum, a) => sum + a.satisfaction, 0) / validAgents.length
+          : 0;
+        const quorumThreshold = Math.floor(consensusData.length / 2) + 1;
+
+        return (
         <div className="mt-3 space-y-3">
           {consensusData.map((agent, index) => (
             <div key={`${agent.agentId}-${index}`} className="bg-gray-800/50 rounded p-2">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-purple-200 font-medium">{agent.agentName}</span>
+                <div className="flex items-center gap-2">
+                  <span className="text-purple-200 font-medium">{agent.agentName}</span>
+                  {agent.parseStatus === 'estimated' && (
+                    <span className="px-1.5 py-0.5 bg-slate-600 text-slate-100 text-[10px] rounded">
+                      Estimated
+                    </span>
+                  )}
+                  {(agent.isFallback || agent.parseStatus === 'error') && agent.parseStatus !== 'estimated' && (
+                    <span className="px-1.5 py-0.5 bg-amber-600 text-white text-[10px] rounded">
+                      Fallback
+                    </span>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <span className={`text-sm font-bold ${getConsensusColor(agent.satisfaction)}`}>
                     {agent.satisfaction}/10
@@ -116,17 +135,23 @@ const ConsensusIndicator: React.FC<ConsensusIndicatorProps> = ({
 
           {/* Summary Stats */}
           <div className="pt-2 border-t border-purple-700">
-            <div className="grid grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-4 gap-4 text-xs">
+              <div className="text-center">
+                <div className="text-purple-400">Valid Votes</div>
+                <div className="text-white font-bold">
+                  {validAgents.length}/{consensusData.length} (≥{quorumThreshold})
+                </div>
+              </div>
               <div className="text-center">
                 <div className="text-purple-400">Ready</div>
                 <div className="text-white font-bold">
-                  {consensusData.filter(a => a.readyToMove).length}/{consensusData.length}
+                  {validAgents.filter(a => a.readyToMove).length}/{consensusData.length}
                 </div>
               </div>
               <div className="text-center">
                 <div className="text-purple-400">Avg Satisfaction</div>
-                <div className={`font-bold ${getConsensusColor(consensusData.reduce((sum, a) => sum + a.satisfaction, 0) / consensusData.length)}`}>
-                  {(consensusData.reduce((sum, a) => sum + a.satisfaction, 0) / consensusData.length).toFixed(1)}/10
+                <div className={`font-bold ${getConsensusColor(validAvg)}`}>
+                  {validAgents.length > 0 ? `${validAvg.toFixed(1)}/10` : 'N/A'}
                 </div>
               </div>
               <div className="text-center">
@@ -138,7 +163,8 @@ const ConsensusIndicator: React.FC<ConsensusIndicatorProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
