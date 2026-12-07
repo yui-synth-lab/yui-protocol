@@ -40,10 +40,11 @@ const SessionManager: React.FC<SessionManagerProps> = ({
   };
 
   return (
-    <div className="bg-gray-900 shadow-sm p-4 flex flex-col max-h-[60vh] overflow-y-auto">
+    <div className="yui-surface p-4 flex flex-col max-h-[60vh] overflow-y-auto rounded-2xl border">
       <div className="flex items-center justify-between mb-3 flex-shrink-0">
-        <h3 className="text-base font-semibold text-gray-100">Sessions</h3>
+        <h3 className="text-sm font-semibold text-[var(--yui-ink)]">Sessions</h3>
         <button
+          type="button"
           onClick={() => {
             setShowCreateForm(!showCreateForm);
             if (showCreateForm) {
@@ -52,35 +53,37 @@ const SessionManager: React.FC<SessionManagerProps> = ({
               setSelectedAgentIds(availableAgents.map(agent => agent.id));
             }
           }}
-          className="text-xs bg-blue-800 text-white px-3 py-2 hover:bg-blue-900 rounded"
+          className="text-xs font-medium px-3 py-1.5 rounded-full bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)] hover:opacity-85 transition-opacity"
         >
           {showCreateForm ? 'Cancel' : 'New'}
         </button>
       </div>
 
       {showCreateForm && (
-        <form onSubmit={handleCreateSession} className="mb-3 space-y-3 flex-shrink-0">
+        <form onSubmit={handleCreateSession} className="mb-3 p-3 rounded-2xl yui-surface-subtle border space-y-3 flex-shrink-0">
           <div>
-            <label className="block text-xs font-medium text-gray-300 mb-1">
+            <label htmlFor="sm-session-title" className="block text-xs font-medium text-[var(--yui-ink-muted)] mb-1">
               Session Title
             </label>
             <input
+              id="sm-session-title"
               type="text"
               value={newSessionTitle}
               onChange={(e) => setNewSessionTitle(e.target.value)}
-              className="w-full px-3 py-2 text-sm border border-gray-700 bg-gray-800 text-gray-100 focus:ring-2 focus:ring-blue-800 focus:border-transparent rounded"
+              className="w-full px-3 py-2 text-sm border border-[var(--yui-border-strong)] bg-[var(--yui-surface-elevated)] text-[var(--yui-ink)] rounded-xl"
               placeholder="Enter session title..."
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-300 mb-1">
+            <label htmlFor="sm-session-lang" className="block text-xs font-medium text-[var(--yui-ink-muted)] mb-1">
               Language
             </label>
             <select
+              id="sm-session-lang"
               value={language}
               onChange={e => setLanguage(e.target.value as 'ja' | 'en')}
-              className="w-full px-3 py-2 text-sm border border-gray-700 bg-gray-800 text-gray-100 focus:ring-2 focus:ring-blue-800 focus:border-transparent rounded"
+              className="w-full px-3 py-2 text-sm border border-[var(--yui-border-strong)] bg-[var(--yui-surface-elevated)] text-[var(--yui-ink)] rounded-xl"
             >
               <option value="ja">日本語</option>
               <option value="en">English</option>
@@ -88,7 +91,7 @@ const SessionManager: React.FC<SessionManagerProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-gray-300 mb-1">
+            <label className="block text-xs font-medium text-[var(--yui-ink-muted)] mb-1">
               Protocol Version
             </label>
             <div className="flex gap-2">
@@ -100,13 +103,13 @@ const SessionManager: React.FC<SessionManagerProps> = ({
                   onChange={(e) => setVersion(e.target.value as '1.0')}
                   className="sr-only"
                 />
-                <div className={`w-full px-3 py-2 text-xs font-medium text-center rounded transition-colors border ${
+                <div className={`w-full px-3 py-2 text-xs font-medium text-center rounded-xl transition-colors border ${
                   version === '1.0'
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700'
+                    ? 'bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)] border-[var(--yui-accent)]'
+                    : 'bg-[var(--yui-surface-elevated)] text-[var(--yui-ink-muted)] border-[var(--yui-border)] hover:bg-[var(--yui-surface-subtle)]'
                 }`}>
                   v1.0
-                  <div className="text-xs opacity-75">Fixed Stages</div>
+                  <div className="text-[11px] opacity-75">Fixed Stages</div>
                 </div>
               </label>
               <label className="flex items-center cursor-pointer flex-1">
@@ -117,10 +120,10 @@ const SessionManager: React.FC<SessionManagerProps> = ({
                   onChange={(e) => setVersion(e.target.value as '2.0')}
                   className="sr-only"
                 />
-                <div className={`w-full px-3 py-2 text-xs font-medium text-center rounded transition-colors border ${
+                <div className={`w-full px-3 py-2 text-xs font-medium text-center rounded-xl transition-colors border ${
                   version === '2.0'
-                    ? 'bg-purple-600 text-white border-purple-600'
-                    : 'bg-gray-800 text-gray-300 border-gray-700 hover:bg-gray-700'
+                    ? 'bg-[var(--yui-warm-soft)] text-[var(--yui-warm-ink)] border-[var(--yui-warm)]'
+                    : 'bg-[var(--yui-surface-elevated)] text-[var(--yui-ink-muted)] border-[var(--yui-border)] hover:bg-[var(--yui-surface-subtle)]'
                 }`}>
                   v2.0
                   <div className="text-xs opacity-75">Dynamic</div>

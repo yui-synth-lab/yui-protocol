@@ -29,14 +29,14 @@ const ConsensusIndicator: React.FC<ConsensusIndicatorProps> = ({
 
   if (consensusData.length === 0) {
     return (
-      <div className="text-xs text-purple-300">
+      <div className="text-xs text-[var(--yui-ink-muted)]">
         Consensus: {overallConsensus.toFixed(1)}/10
       </div>
     );
   }
 
   return (
-    <div className="border border-purple-600 rounded-lg bg-purple-900/50 p-3 text-sm">
+    <div className="border border-[var(--yui-border)] rounded-2xl bg-[var(--yui-surface-elevated)] p-3 text-sm">
       {/* Header */}
       <div
         className="flex items-center justify-between cursor-pointer"

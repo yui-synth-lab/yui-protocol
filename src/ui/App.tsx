@@ -1,8 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import ThreadView from './ThreadView';
 import DynamicThreadView from './DynamicThreadView';
 import { Session, Agent } from '../types/index';
 import * as api from './api/client';
+import {
+  ThemePreference,
+  loadThemePreference,
+  applyThemePreference,
+  nextThemePreference
+} from './theme';
 import {
   BrowserRouter as Router,
   Routes,
@@ -12,9 +18,9 @@ import {
   useLocation
 } from 'react-router-dom';
 // @ts-ignore
-import imgUrl from './images/YuiProtocol.png'
+import imgUrl from './images/YuiProtocol.png';
 
-// Menu component for sessions and agents
+// Native <dialog> navigation drawer (Modern Web Guidance: navigation-drawer)
 const Menu: React.FC<{
   sessions: Session[];
   currentSession: Session | null;
@@ -24,11 +30,32 @@ const Menu: React.FC<{
   isOpen: boolean;
   onClose: () => void;
 }> = ({ sessions, currentSession, onSelectSession, onCreateSession, availableAgents, isOpen, onClose }) => {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [activeTab, setActiveTab] = useState<'sessions' | 'agents'>('sessions');
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newSessionTitle, setNewSessionTitle] = useState('');
   const [language, setLanguage] = useState<'ja' | 'en'>('ja');
-  const [version, setVersion] = useState<'1.0' | '2.0'>('1.0');
+  const [version, setVersion] = useState<'1.0' | '2.0'>('2.0');
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (isOpen) {
+      if (!dialog.open) {
+        if (typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute('open', '');
+        }
+      }
+    } else if (dialog.open) {
+      if (typeof dialog.close === 'function') {
+        dialog.close();
+      } else {
+        dialog.removeAttribute('open');
+      }
+    }
+  }, [isOpen]);
 
   const handleCreateSession = (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,225 +68,249 @@ const Menu: React.FC<{
   if (!isOpen) return null;
 
   return (
-    <>
-      {/* Backdrop */}
-      <div 
-        className="fixed inset-0 bg-black bg-opacity-50 z-40"
-        onClick={onClose}
-      />
-      
-      {/* Menu Panel */}
-      <div className="fixed inset-0 w-full h-full bg-gray-800 border-l border-gray-700 z-50 overflow-hidden">
-        <div className="p-4 h-full flex flex-col">
-          {/* Header */}
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold text-gray-100">Menu</h2>
-            <button
-              onClick={onClose}
-              className="p-2 text-gray-400 hover:text-white hover:bg-gray-700 rounded"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
+    <dialog
+      ref={dialogRef}
+      aria-label="Navigation menu"
+      className="yui-drawer"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) {
+          onClose();
+        }
+      }}
+    >
+      <div className="p-5 h-full flex flex-col">
+        {/* Header */}
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-base font-medium tracking-wide text-[var(--yui-ink)]">Menu</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close menu"
+            className="p-2 text-[var(--yui-ink-muted)] hover:text-[var(--yui-ink)] hover:bg-[var(--yui-surface-subtle)] rounded-lg transition-colors"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
 
-          {/* Tabs */}
-          <div className="flex mb-4 border-b border-gray-700">
-            <button
-              onClick={() => setActiveTab('sessions')}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                activeTab === 'sessions'
-                  ? 'border-blue-500 text-blue-400'
-                  : 'border-transparent text-gray-400 hover:text-gray-300'
-              }`}
-            >
-              Sessions
-            </button>
-            <button
-              onClick={() => setActiveTab('agents')}
-              className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
-                activeTab === 'agents'
-                  ? 'border-blue-500 text-blue-400'
-                  : 'border-transparent text-gray-400 hover:text-gray-300'
-              }`}
-            >
-              Agents
-            </button>
-          </div>
+        {/* Tabs */}
+        <div className="flex gap-1 mb-4 border-b border-[var(--yui-border)]" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'sessions'}
+            onClick={() => setActiveTab('sessions')}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === 'sessions'
+                ? 'border-[var(--yui-accent)] text-[var(--yui-accent-ink)]'
+                : 'border-transparent text-[var(--yui-ink-muted)] hover:text-[var(--yui-ink)]'
+            }`}
+          >
+            Sessions
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'agents'}
+            onClick={() => setActiveTab('agents')}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === 'agents'
+                ? 'border-[var(--yui-accent)] text-[var(--yui-accent-ink)]'
+                : 'border-transparent text-[var(--yui-ink-muted)] hover:text-[var(--yui-ink)]'
+            }`}
+          >
+            Agents
+          </button>
+        </div>
 
-          {/* Content */}
-          <div className="flex-1 min-h-0 overflow-y-auto">
-            {activeTab === 'sessions' && (
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-base font-semibold text-gray-100">Sessions</h3>
-                  <button
-                    onClick={() => {
-                      setShowCreateForm(!showCreateForm);
-                      if (showCreateForm) {
-                        setNewSessionTitle('');
-                      }
-                    }}
-                    className="text-xs bg-blue-800 text-white px-3 py-2 hover:bg-blue-900 rounded"
-                  >
-                    {showCreateForm ? 'Cancel' : 'New'}
-                  </button>
-                </div>
-
-                {showCreateForm && (
-                  <form onSubmit={handleCreateSession} className="mb-4 space-y-3">
-                    <div>
-                      <label className="block text-xs font-medium text-gray-300 mb-1">
-                        Session Title
-                      </label>
-                      <input
-                        type="text"
-                        value={newSessionTitle}
-                        onChange={(e) => setNewSessionTitle(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-gray-700 bg-gray-800 text-gray-100 focus:ring-2 focus:ring-blue-800 focus:border-transparent rounded"
-                        placeholder="Enter session title..."
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-gray-300 mb-1">
-                        Language
-                      </label>
-                      <select 
-                        value={language} 
-                        onChange={e => setLanguage(e.target.value as 'ja' | 'en')}
-                        className="w-full px-3 py-2 text-sm border border-gray-700 bg-gray-800 text-gray-100 focus:ring-2 focus:ring-blue-800 focus:border-transparent rounded"
-                      >
-                        <option value="ja">日本語</option>
-                        <option value="en">English</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-gray-300 mb-1">
-                        Protocol Version
-                      </label>
-                      <select 
-                        value={version} 
-                        onChange={e => setVersion(e.target.value as '1.0' | '2.0')}
-                        className="w-full px-3 py-2 text-sm border border-gray-700 bg-gray-800 text-gray-100 focus:ring-2 focus:ring-blue-800 focus:border-transparent rounded"
-                      >
-                        <option value="1.0">v1.0 - Fixed 5-Stage Process</option>
-                        <option value="2.0">v2.0 - Dynamic Consensus-Based Dialogue</option>
-                      </select>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={!newSessionTitle.trim()}
-                      className="w-full bg-blue-800 text-white py-2 text-sm hover:bg-blue-900 disabled:opacity-50 disabled:cursor-not-allowed rounded"
-                    >
-                      Create Session
-                    </button>
-                  </form>
-                )}
-
-                <div className="space-y-2">
-                  {sessions.length === 0 ? (
-                    <p className="text-xs text-gray-400 text-center py-4">No sessions yet.</p>
-                  ) : (
-                    sessions.map((session) => {
-                      // Use messageCount and agentCount from session summary, fallback to actual arrays if available
-                      const messageCount = session.messageCount !== undefined 
-                        ? session.messageCount 
-                        : (session.messages && Array.isArray(session.messages) ? session.messages.length : 0);
-                      const agentCount = session.agentCount !== undefined 
-                        ? session.agentCount 
-                        : (session.agents && Array.isArray(session.agents) ? session.agents.length : 0);
-                      
-                      return (
-                        <button
-                          key={session.id}
-                          onClick={() => {
-                            onSelectSession(session);
-                            onClose();
-                          }}
-                          className={`w-full text-left p-3 transition-colors rounded ${
-                            currentSession?.id === session.id
-                              ? 'bg-blue-950 border border-blue-800'
-                              : 'hover:bg-gray-700'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
-                                <h4 className="font-medium text-gray-100 text-sm truncate">{session.title}</h4>
-                                <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                                  session.version === '2.0' 
-                                    ? 'bg-purple-900 text-purple-200' 
-                                    : 'bg-blue-900 text-blue-200'
-                                }`}>
-                                  v{session.version}
-                                </span>
-                              </div>
-                              <p className="text-xs text-gray-400 mt-1">
-                                {agentCount} agents • {messageCount} messages
-                              </p>
-                            </div>
-                            <span className="text-xs text-gray-500 ml-2 flex-shrink-0">
-                              {new Date(session.updatedAt).toLocaleDateString()}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
+        {/* Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+          {activeTab === 'sessions' && (
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-medium text-[var(--yui-ink-muted)]">Sessions</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCreateForm(!showCreateForm);
+                    if (showCreateForm) {
+                      setNewSessionTitle('');
+                    }
+                  }}
+                  className="text-xs font-medium px-3 py-1.5 rounded-full bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)] hover:opacity-85 transition-opacity"
+                >
+                  {showCreateForm ? 'Cancel' : 'New'}
+                </button>
               </div>
-            )}
 
-            {activeTab === 'agents' && (
-              <div>
-                <h3 className="text-base font-semibold text-gray-100 mb-3">Available Agents</h3>
-                <div className="space-y-3">
-                  {availableAgents.map((agent) => (
+              {showCreateForm && (
+                <form onSubmit={handleCreateSession} className="mb-4 p-3.5 rounded-2xl yui-surface-subtle border space-y-3">
+                  <div>
+                    <label htmlFor="drawer-session-title" className="block text-xs font-medium text-[var(--yui-ink-muted)] mb-1">
+                      Session Title
+                    </label>
+                    <input
+                      id="drawer-session-title"
+                      type="text"
+                      value={newSessionTitle}
+                      onChange={(e) => setNewSessionTitle(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-[var(--yui-border-strong)] bg-[var(--yui-surface-elevated)] text-[var(--yui-ink)] rounded-xl"
+                      placeholder="問いのタイトルを入力..."
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="drawer-session-lang" className="block text-xs font-medium text-[var(--yui-ink-muted)] mb-1">
+                      Language
+                    </label>
+                    <select
+                      id="drawer-session-lang"
+                      value={language}
+                      onChange={e => setLanguage(e.target.value as 'ja' | 'en')}
+                      className="w-full px-3 py-2 text-sm border border-[var(--yui-border-strong)] bg-[var(--yui-surface-elevated)] text-[var(--yui-ink)] rounded-xl"
+                    >
+                      <option value="ja">日本語</option>
+                      <option value="en">English</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="drawer-session-version" className="block text-xs font-medium text-[var(--yui-ink-muted)] mb-1">
+                      Protocol Version
+                    </label>
+                    <select
+                      id="drawer-session-version"
+                      value={version}
+                      onChange={e => setVersion(e.target.value as '1.0' | '2.0')}
+                      className="w-full px-3 py-2 text-sm border border-[var(--yui-border-strong)] bg-[var(--yui-surface-elevated)] text-[var(--yui-ink)] rounded-xl"
+                    >
+                      <option value="1.0">v1.0 - Fixed 5-Stage Process</option>
+                      <option value="2.0">v2.0 - Dynamic Consensus-Based Dialogue</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={!newSessionTitle.trim()}
+                    className="w-full py-2 text-sm font-medium rounded-xl bg-[var(--yui-accent)] text-white hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed transition-opacity"
+                  >
+                    Create Session
+                  </button>
+                </form>
+              )}
+
+              <div className="space-y-1.5">
+                {sessions.length === 0 ? (
+                  <p className="text-xs text-[var(--yui-ink-subtle)] text-center py-6">No sessions yet.</p>
+                ) : (
+                  sessions.map((session) => {
+                    const messageCount = session.messageCount !== undefined
+                      ? session.messageCount
+                      : (session.messages && Array.isArray(session.messages) ? session.messages.length : 0);
+                    const agentCount = session.agentCount !== undefined
+                      ? session.agentCount
+                      : (session.agents && Array.isArray(session.agents) ? session.agents.length : 0);
+                    const isSelected = currentSession?.id === session.id;
+
+                    return (
+                      <button
+                        type="button"
+                        key={session.id}
+                        onClick={() => {
+                          onSelectSession(session);
+                          onClose();
+                        }}
+                        className={`w-full text-left p-3 transition-colors rounded-xl border ${
+                          isSelected
+                            ? 'bg-[var(--yui-accent-soft)] border-[var(--yui-border-strong)]'
+                            : 'border-transparent hover:bg-[var(--yui-surface-subtle)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-2">
+                              <h4 className="font-medium text-[var(--yui-ink)] text-sm truncate">{session.title}</h4>
+                              <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
+                                session.version === '2.0'
+                                  ? 'bg-[var(--yui-warm-soft)] text-[var(--yui-warm-ink)]'
+                                  : 'bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)]'
+                              }`}>
+                                v{session.version}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[var(--yui-ink-subtle)] mt-1">
+                              {agentCount} agents • {messageCount} messages
+                            </p>
+                          </div>
+                          <span className="text-[11px] text-[var(--yui-ink-subtle)] flex-shrink-0">
+                            {new Date(session.updatedAt).toLocaleDateString()}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'agents' && (
+            <div>
+              <h3 className="text-sm font-medium text-[var(--yui-ink-muted)] mb-3">Available Agents</h3>
+              <div className="space-y-2.5">
+                {availableAgents.map((agent) => {
+                  const tint = agent.color || '#5B7DB1';
+                  return (
                     <div
                       key={agent.id}
-                      className="flex items-start p-4 rounded-xl shadow-lg border-l-8"
+                      className="flex items-start p-3.5 rounded-2xl border border-[var(--yui-border)]"
                       style={{
-                        borderLeftColor: agent.color || '#ccc',
-                        background: `linear-gradient(135deg, ${agent.color || '#374151'}22 0%, #23272f 100%)`,
-                        boxShadow: `0 4px 16px 0 ${agent.color || '#222'}33`,
+                        background: `color-mix(in oklch, ${tint} 9%, var(--yui-surface-elevated))`
                       }}
                     >
-                      <span className="text-2xl mr-4 mt-1 flex-shrink-0 drop-shadow-sm">
+                      <span
+                        className="w-9 h-9 rounded-full mr-3 mt-0.5 flex-shrink-0 flex items-center justify-center text-lg"
+                        style={{
+                          background: `color-mix(in oklch, ${tint} 18%, var(--yui-surface-solid))`
+                        }}
+                      >
                         {agent.avatar}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <div className="font-bold text-base tracking-wide flex items-center gap-2" style={{ color: agent.color || '#fff', textShadow: '0 1px 4px #0008' }}>
-                          {agent.name}
+                        <div className="font-semibold text-sm tracking-wide flex items-center gap-1.5 text-[var(--yui-ink)]">
+                          <span className="w-2 h-2 rounded-full inline-block flex-shrink-0" style={{ backgroundColor: tint }} />
+                          <span>{agent.name}</span>
                           {agent.furigana && (
-                            <span className="ml-1 text-xs font-medium text-gray-300/80" style={{ letterSpacing: '0.05em' }}>（{agent.furigana}）</span>
+                            <span className="text-xs font-normal text-[var(--yui-ink-subtle)]">（{agent.furigana}）</span>
                           )}
                         </div>
-                        <div className="text-xs mt-2 font-normal text-gray-100">
+                        <div className="text-xs mt-1.5 leading-relaxed text-[var(--yui-ink-muted)]">
                           {agent.personality}
                         </div>
                       </div>
                     </div>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
 
-                <div className="mt-4 pt-4 border-t border-gray-700">
-                  <h4 className="text-xs font-medium text-gray-300 mb-2">Yui Protocol Agent Types</h4>
-                  <div className="text-xs text-gray-500 space-y-1">
-                    <p><strong>Styles:</strong> Logical, Critical, Intuitive, Meta, Emotive, Analytical</p>
-                    <p><strong>Priorities:</strong> Precision, Breadth, Depth, Balance</p>
-                    <p><strong>Memory:</strong> Local, Session, Cross-Session</p>
-                  </div>
+              <div className="mt-4 pt-4 border-t border-[var(--yui-border)]">
+                <h4 className="text-xs font-medium text-[var(--yui-ink-muted)] mb-2">Yui Protocol Agent Types</h4>
+                <div className="text-xs text-[var(--yui-ink-subtle)] space-y-1">
+                  <p><strong>Styles:</strong> Logical, Critical, Intuitive, Meta, Emotive, Analytical</p>
+                  <p><strong>Priorities:</strong> Precision, Breadth, Depth, Balance</p>
+                  <p><strong>Memory:</strong> Local, Session, Cross-Session</p>
                 </div>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
-    </>
+    </dialog>
   );
 };
 
@@ -269,6 +320,13 @@ export function AppRoutes() {
   const [showProcessInfo, setShowProcessInfo] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
   const [protocolVersion, setProtocolVersion] = useState<'1.0' | '2.0'>('1.0');
+  const [theme, setTheme] = useState<ThemePreference>(() => loadThemePreference());
+
+  const handleCycleTheme = () => {
+    const next = nextThemePreference(theme);
+    setTheme(next);
+    applyThemePreference(next);
+  };
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -471,141 +529,172 @@ export function AppRoutes() {
     });
   };
 
-  return (
-    <div className="h-screen overflow-hidden bg-gray-900">
-      <div className="h-full flex flex-col">
-        <div className="container mx-auto px-4 py-4 h-full flex flex-col">
-          <header className="flex-shrink-0 mb-4">
-            <div className="flex items-center justify-between mb-3">
-              <h1 className="text-3xl font-bold text-gray-100">
-                <img src={imgUrl} alt="Yui Protocol" className="w-10 h-10 inline-block" /> Yui Protocol
-              </h1>
+  const themeLabel = theme === 'system' ? 'System' : theme === 'light' ? 'Light' : 'Dark';
 
-              <div className="flex items-center gap-4">
-                {/* Current Session Version Display */}
+  return (
+    <div className="h-dvh overflow-hidden">
+      <div className="h-full flex flex-col">
+        <div className="max-w-5xl w-full mx-auto px-4 sm:px-6 py-4 h-full flex flex-col">
+          <header className="flex-shrink-0 mb-3">
+            <div className="flex items-center justify-between gap-3 mb-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={imgUrl}
+                  alt="Yui Protocol"
+                  className="w-9 h-9 rounded-full object-cover border border-[var(--yui-border)] flex-shrink-0"
+                />
+                <div className="min-w-0">
+                  <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--yui-ink)] leading-tight">
+                    Yui Protocol
+                  </h1>
+                  <p className="text-xs text-[var(--yui-ink-subtle)] truncate">
+                    Multi-AI Collaborative Reasoning through Structured Dialogue
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-shrink-0">
+                {/* Current Session Version Pill */}
                 {currentSession && (
-                  <div className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2">
-                    <div className="text-xs text-gray-300 mb-1">Current Session</div>
-                    <div className={`text-xs font-medium px-2 py-1 rounded ${
+                  <div className="hidden sm:flex items-center gap-2 yui-surface border rounded-full px-3 py-1">
+                    <span className="text-[11px] text-[var(--yui-ink-subtle)]">Current Session</span>
+                    <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
                       currentSession.version === '2.0'
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-blue-600 text-white'
+                        ? 'bg-[var(--yui-warm-soft)] text-[var(--yui-warm-ink)]'
+                        : 'bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)]'
                     }`}>
                       v{currentSession.version || '1.0'}
-                    </div>
+                    </span>
                   </div>
                 )}
 
+                {/* Theme toggle (System / Light / Dark) — Modern Web Guidance: dark-mode-toggle */}
+                <button
+                  type="button"
+                  onClick={handleCycleTheme}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-full yui-surface border text-[var(--yui-ink-muted)] hover:text-[var(--yui-ink)] transition-colors"
+                  title={`Theme: ${themeLabel} (click to switch)`}
+                  aria-label={`Color theme: ${themeLabel}`}
+                >
+                  {theme === 'light' ? (
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.364 6.364-1.414-1.414M7.05 7.05 5.636 5.636m12.728 0-1.414 1.414M7.05 16.95l-1.414 1.414M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z" />
+                    </svg>
+                  ) : theme === 'dark' ? (
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79Z" />
+                    </svg>
+                  ) : (
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M12 3a9 9 0 1 0 0 18V3Z" />
+                    </svg>
+                  )}
+                  <span className="hidden sm:inline">{themeLabel}</span>
+                </button>
+
                 {/* Menu toggle button */}
                 <button
+                  type="button"
                   onClick={() => setShowMenu(!showMenu)}
-                  className="p-2 text-gray-300 hover:text-white hover:bg-gray-800 rounded"
+                  className="p-2 text-[var(--yui-ink-muted)] hover:text-[var(--yui-ink)] yui-surface border rounded-full transition-colors"
                   title="Open menu"
+                  aria-label="Open menu"
                 >
-                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M4 7h16M4 12h16M4 17h16" />
                   </svg>
                 </button>
               </div>
             </div>
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-gray-400 text-sm">
-                Multi-AI Collaborative Reasoning through Structured Dialogue
-              </p>
-              <div className="text-xs text-gray-500">
-                {protocolVersion === '1.0' ? (
-                  <span className="text-blue-400">Fixed 5-Stage Process</span>
-                ) : (
-                  <span className="text-purple-400">Dynamic Consensus-Based Dialogue</span>
-                )}
-              </div>
-            </div>
-            
+
             {/* Collapsible Process Info */}
             {protocolVersion === '1.0' ? (
-              <div className="bg-blue-900 border border-blue-700">
+              <div className="yui-surface border rounded-2xl overflow-hidden">
                 <button
+                  type="button"
                   onClick={() => setShowProcessInfo(!showProcessInfo)}
-                  className="w-full p-2 text-left flex items-center justify-between hover:bg-blue-800 transition-colors"
+                  className="w-full px-3.5 py-2 text-left flex items-center justify-between hover:bg-[var(--yui-surface-subtle)] transition-colors"
                 >
-                  <h3 className="text-sm font-medium text-blue-200">5-Stage Dialectic Process</h3>
+                  <div className="flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--yui-accent)]" />
+                    <h3 className="text-xs font-medium text-[var(--yui-ink-muted)]">5-Stage Dialectic Process</h3>
+                    <span className="hidden sm:inline text-[11px] text-[var(--yui-ink-subtle)]">Fixed 5-Stage Process</span>
+                  </div>
                   <svg
-                    className={`w-4 h-4 text-blue-300 transition-transform ${showProcessInfo ? 'rotate-180' : ''}`}
+                    className={`w-4 h-4 text-[var(--yui-ink-subtle)] transition-transform ${showProcessInfo ? 'rotate-180' : ''}`}
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
+                    aria-hidden="true"
                   >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M19 9l-7 7-7-7" />
                   </svg>
                 </button>
 
                 {showProcessInfo && (
-                  <div className="px-2 pb-2">
-                    <div className="grid grid-cols-1 md:grid-cols-5 gap-1 text-xs">
-                      <div className="bg-blue-800 p-1 text-blue-100">
-                        <strong>1. Individual Thought</strong><br/>
-                        <span className="hidden sm:inline">Agents think independently</span>
-                        <span className="sm:hidden">Independent thinking</span>
+                  <div className="px-3 pb-3 pt-1">
+                    <div className="grid grid-cols-1 md:grid-cols-5 gap-2 text-xs">
+                      <div className="p-2.5 rounded-xl bg-[var(--yui-accent-soft)] text-[var(--yui-ink)]">
+                        <strong className="font-medium">1. Individual Thought</strong><br/>
+                        <span className="text-[11px] text-[var(--yui-ink-muted)]">Agents think independently</span>
                       </div>
-                      <div className="bg-green-800 p-1 text-green-100">
-                        <strong>2. Mutual Reflection</strong><br/>
-                        <span className="hidden sm:inline">Agents read and react to others</span>
-                        <span className="sm:hidden">Read & react</span>
+                      <div className="p-2.5 rounded-xl bg-[var(--yui-sage-soft)] text-[var(--yui-ink)]">
+                        <strong className="font-medium">2. Mutual Reflection</strong><br/>
+                        <span className="text-[11px] text-[var(--yui-ink-muted)]">Agents read and react to others</span>
                       </div>
-                      <div className="bg-yellow-800 p-1 text-yellow-100">
-                        <strong>3. Conflict Resolution</strong><br/>
-                        <span className="hidden sm:inline">Highlight divergence and debate</span>
-                        <span className="sm:hidden">Resolve conflicts</span>
+                      <div className="p-2.5 rounded-xl bg-[var(--yui-warm-soft)] text-[var(--yui-ink)]">
+                        <strong className="font-medium">3. Conflict Resolution</strong><br/>
+                        <span className="text-[11px] text-[var(--yui-ink-muted)]">Highlight divergence and debate</span>
                       </div>
-                      <div className="bg-purple-800 p-1 text-purple-100">
-                        <strong>4. Synthesis Attempt</strong><br/>
-                        <span className="hidden sm:inline">Try to unify perspectives</span>
-                        <span className="sm:hidden">Unify views</span>
+                      <div className="p-2.5 rounded-xl yui-surface-subtle border text-[var(--yui-ink)]">
+                        <strong className="font-medium">4. Synthesis Attempt</strong><br/>
+                        <span className="text-[11px] text-[var(--yui-ink-muted)]">Try to unify perspectives</span>
                       </div>
-                      <div className="bg-indigo-800 p-1 text-indigo-100">
-                        <strong>5. Output Generation</strong><br/>
-                        <span className="hidden sm:inline">Final response with reasoning traces</span>
-                        <span className="sm:hidden">Final output</span>
+                      <div className="p-2.5 rounded-xl bg-[var(--yui-accent-soft)] text-[var(--yui-ink)]">
+                        <strong className="font-medium">5. Output Generation</strong><br/>
+                        <span className="text-[11px] text-[var(--yui-ink-muted)]">Final response with reasoning traces</span>
                       </div>
                     </div>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="bg-purple-900 border border-purple-700">
+              <div className="yui-surface border rounded-2xl overflow-hidden">
                 <button
+                  type="button"
                   onClick={() => setShowProcessInfo(!showProcessInfo)}
-                  className="w-full p-2 text-left flex items-center justify-between hover:bg-purple-800 transition-colors"
+                  className="w-full px-3.5 py-2 text-left flex items-center justify-between hover:bg-[var(--yui-surface-subtle)] transition-colors"
                 >
-                  <h3 className="text-sm font-medium text-purple-200">Dynamic Consensus-Based Dialogue</h3>
+                  <div className="flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--yui-warm)]" />
+                    <h3 className="text-xs font-medium text-[var(--yui-ink-muted)]">Dynamic Consensus-Based Dialogue</h3>
+                  </div>
                   <svg
-                    className={`w-4 h-4 text-purple-300 transition-transform ${showProcessInfo ? 'rotate-180' : ''}`}
+                    className={`w-4 h-4 text-[var(--yui-ink-subtle)] transition-transform ${showProcessInfo ? 'rotate-180' : ''}`}
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
+                    aria-hidden="true"
                   >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M19 9l-7 7-7-7" />
                   </svg>
                 </button>
 
                 {showProcessInfo && (
-                  <div className="px-2 pb-2">
+                  <div className="px-3 pb-3 pt-1">
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
-                      <div className="bg-purple-800 p-2 text-purple-100">
-                        <strong>🧠 Memory Hierarchy</strong><br/>
-                        <span className="text-xs">Recent (full) → Summary (compressed) → Essence (keywords)</span>
+                      <div className="p-2.5 rounded-xl bg-[var(--yui-accent-soft)] text-[var(--yui-ink)]">
+                        <strong className="font-medium">Memory Hierarchy</strong><br/>
+                        <span className="text-[11px] text-[var(--yui-ink-muted)]">Recent (full) → Summary (compressed) → Essence</span>
                       </div>
-                      <div className="bg-indigo-800 p-2 text-indigo-100">
-                        <strong>🤝 Consensus Tracking</strong><br/>
-                        <span className="text-xs">Satisfaction levels, additional points, readiness to conclude</span>
+                      <div className="p-2.5 rounded-xl bg-[var(--yui-sage-soft)] text-[var(--yui-ink)]">
+                        <strong className="font-medium">Consensus Tracking</strong><br/>
+                        <span className="text-[11px] text-[var(--yui-ink-muted)]">Satisfaction levels, additional points, readiness</span>
                       </div>
-                      <div className="bg-pink-800 p-2 text-pink-100">
-                        <strong>🎭 Facilitator Actions</strong><br/>
-                        <span className="text-xs">Deep dive, clarification, perspective shift, summarize</span>
+                      <div className="p-2.5 rounded-xl bg-[var(--yui-warm-soft)] text-[var(--yui-ink)]">
+                        <strong className="font-medium">Facilitator Actions</strong><br/>
+                        <span className="text-[11px] text-[var(--yui-ink-muted)]">Deep dive, clarification, perspective shift, summarize</span>
                       </div>
-                    </div>
-                    <div className="mt-2 p-2 bg-purple-800 text-purple-100 text-xs">
-                      <strong>Process:</strong> Agents continue dialogue until reaching natural consensus or satisfaction threshold (max 20 rounds)
                     </div>
                   </div>
                 )}
@@ -613,8 +702,8 @@ export function AppRoutes() {
             )}
           </header>
 
-          {/* Main Content - Now full width */}
-          <div className="flex-1 min-h-0 flex flex-col">
+          {/* Main Content */}
+          <main className="flex-1 min-h-0 flex flex-col yui-card rounded-3xl overflow-hidden">
             <div className="flex-1 min-h-0 overflow-y-auto">
               {currentSession ? (
                 (() => {
@@ -626,29 +715,36 @@ export function AppRoutes() {
                   );
                 })()
               ) : (
-                <div className="bg-gray-800 shadow-sm p-6 text-center h-full flex flex-col justify-center">
-                  <div className="text-gray-600 mb-3">
-                    <svg className="mx-auto h-10 w-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                <div className="p-8 sm:p-12 text-center h-full flex flex-col items-center justify-center max-w-lg mx-auto">
+                  <div className="w-12 h-12 rounded-full bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)] flex items-center justify-center mb-5">
+                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                     </svg>
                   </div>
-                  <h3 className="text-lg font-medium text-gray-100 mb-2">
+                  <h3 className="text-lg font-medium tracking-wide text-[var(--yui-ink)] mb-2">
                     No Session Selected
                   </h3>
-                  <p className="text-gray-400 mb-3 text-sm">
+                  <p className="text-[var(--yui-ink-muted)] mb-5 text-sm leading-relaxed">
                     Create a new session or select an existing one to start the Yui Protocol dialogue process.
                   </p>
-                  <div className="text-xs text-gray-500">
+                  <button
+                    type="button"
+                    onClick={() => setShowMenu(true)}
+                    className="mb-6 px-5 py-2 text-xs font-medium rounded-full bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)] border border-[var(--yui-border-strong)] hover:opacity-85 transition-opacity"
+                  >
+                    Open Sessions
+                  </button>
+                  <div className="text-xs text-[var(--yui-ink-subtle)] leading-relaxed">
                     <p><strong>Yui</strong> means to bind, to entangle. This protocol simulates conceptual binding through reasoning.</p>
                   </div>
                 </div>
               )}
             </div>
-          </div>
+          </main>
         </div>
       </div>
 
-      {/* Menu Component */}
+      {/* Menu Drawer Component */}
       <Menu
         sessions={sessions}
         currentSession={currentSession}

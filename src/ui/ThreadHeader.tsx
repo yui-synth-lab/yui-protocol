@@ -25,19 +25,19 @@ const ThreadHeader: React.FC<ThreadHeaderProps> = ({ session }) => {
   const totalStages = mainStages.length;
 
   return (
-    <div className="bg-gray-900 border-b border-gray-700 p-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-4">
-          <div>
-            <h2 className="text-xl font-bold text-white">{session.title}</h2>
-            <p className="text-sm text-gray-400">
+    <div className="yui-surface border-b px-5 py-3.5">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center space-x-4 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-lg font-semibold tracking-tight text-[var(--yui-ink)] truncate">{session.title}</h2>
+            <p className="text-xs text-[var(--yui-ink-subtle)] mt-0.5">
               {session.agents.length} agents • {completedStages}/{totalStages} stages completed
               {currentSequenceNumber > 1 && ` • Sequence ${currentSequenceNumber}`}
             </p>
           </div>
         </div>
-        
-        <StageIndicator 
+
+        <StageIndicator
           currentStage={session.currentStage}
           complete={session.status === 'completed'}
         />

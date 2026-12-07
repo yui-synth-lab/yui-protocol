@@ -169,17 +169,24 @@ const DynamicThreadView: React.FC<DynamicThreadViewProps> = ({
     // Don't set isProcessing(false) here - wait for WebSocket completion
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
+  const handleKeyPress = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      if (e.nativeEvent.isComposing || e.keyCode === 229) {
+        return;
+      }
       e.preventDefault();
       startDynamicDialogue();
     }
   };
 
   const adjustTextareaHeight = () => {
+    // Prefer native CSS field-sizing: content (Modern Web Guidance)
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content')) {
+      return;
+    }
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 144)}px`;
     }
   };
 
@@ -188,7 +195,7 @@ const DynamicThreadView: React.FC<DynamicThreadViewProps> = ({
   // Error boundary check
   if (!session) {
     return (
-      <div className="flex flex-col h-full items-center justify-center text-red-400">
+      <div className="flex flex-col h-full items-center justify-center text-[var(--yui-danger)]">
         <h2>Error: No session provided</h2>
         <p>DynamicThreadView requires a valid session</p>
       </div>
@@ -197,7 +204,7 @@ const DynamicThreadView: React.FC<DynamicThreadViewProps> = ({
 
   if (!availableAgents || availableAgents.length === 0) {
     return (
-      <div className="flex flex-col h-full items-center justify-center text-yellow-400">
+      <div className="flex flex-col h-full items-center justify-center text-[var(--yui-ink-muted)]">
         <h2>Loading...</h2>
         <p>Waiting for available agents</p>
       </div>
@@ -208,52 +215,44 @@ const DynamicThreadView: React.FC<DynamicThreadViewProps> = ({
     <div className="flex flex-col h-full">
 
       {/* Header with filter button */}
-      <div className="flex-shrink-0 border-b border-gray-700 bg-gray-800 px-4 py-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="text-sm text-gray-300 font-medium">{session.title}</div>
-            <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-400' : 'bg-red-400'}`}></div>
+      <div className="flex-shrink-0 border-b border-[var(--yui-border)] yui-surface px-5 py-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="text-sm text-[var(--yui-ink)] font-medium truncate">{session.title}</div>
+            <span
+              className={`w-2 h-2 rounded-full flex-shrink-0 ${isConnected ? 'bg-[var(--yui-sage)]' : 'bg-[var(--yui-danger)]'}`}
+              title={isConnected ? 'Connected' : 'Disconnected'}
+            />
           </div>
           <button
+            type="button"
             onClick={() => setShowAgentsOnly(!showAgentsOnly)}
-            className={`px-3 py-1 text-xs rounded transition-colors ${
+            className={`px-3 py-1 text-xs font-medium rounded-full border transition-colors ${
               showAgentsOnly
-                ? 'bg-blue-600 text-white'
-                : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                ? 'bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)] border-[var(--yui-accent)]'
+                : 'bg-[var(--yui-surface-subtle)] text-[var(--yui-ink-muted)] border-[var(--yui-border)] hover:text-[var(--yui-ink)]'
             }`}
             title={showAgentsOnly ? 'Show all messages' : 'Show AI agents only'}
           >
-            {showAgentsOnly ? '🤖 Agents Only' : '👥 All Messages'}
+            {showAgentsOnly ? 'Agents Only' : 'All Messages'}
           </button>
         </div>
       </div>
 
       {/* Compact Status Bar */}
       {(isProcessing || currentRound > 0) && (
-        <div className="bg-purple-900 border-b border-purple-700 px-4 py-2">
-          <div className="flex items-center justify-between text-sm mb-2">
-            <div className="flex items-center gap-4">
+        <div className="bg-[var(--yui-warm-soft)] border-b border-[var(--yui-border)] px-5 py-2.5">
+          <div className="flex items-center justify-between text-xs mb-2">
+            <div className="flex items-center gap-3">
               {isProcessing ? (
-                <span className="flex items-center gap-2 text-purple-200">
-                  <div className="w-3 h-3 border-2 border-purple-300 border-t-transparent rounded-full animate-spin"></div>
+                <span className="flex items-center gap-2 text-[var(--yui-warm-ink)] font-medium">
+                  <span className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin inline-block" />
                   Round {currentRound}
                 </span>
               ) : (
-                <span className="text-purple-200">Round {currentRound} Complete</span>
+                <span className="text-[var(--yui-warm-ink)] font-medium">Round {currentRound} Complete</span>
               )}
-              <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-green-400' : 'bg-red-400'}`}></div>
             </div>
-            <button
-              onClick={() => setShowAgentsOnly(!showAgentsOnly)}
-              className={`px-3 py-1 text-xs rounded transition-colors ${
-                showAgentsOnly
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-purple-800 text-purple-200 hover:bg-purple-700'
-              }`}
-              title={showAgentsOnly ? 'Show all messages' : 'Show AI agents only'}
-            >
-              {showAgentsOnly ? '🤖 Agents Only' : '👥 All Messages'}
-            </button>
           </div>
 
           {/* Detailed Consensus Indicator */}
@@ -267,7 +266,7 @@ const DynamicThreadView: React.FC<DynamicThreadViewProps> = ({
         </div>
       )}
 
-      {/* Messages - Now takes majority of screen space */}
+      {/* Messages */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         <MessagesView
           session={session}
@@ -280,78 +279,69 @@ const DynamicThreadView: React.FC<DynamicThreadViewProps> = ({
         />
       </div>
 
-      {/* Compact Input Area */}
-      <div className="flex-shrink-0 border-t border-gray-700 bg-gray-800 p-3">
-        <div className="flex items-center justify-between mb-2">
-          <div className="text-xs text-gray-400">Dynamic Dialogue v2.0</div>
-          <button
-            onClick={() => setShowAgentsOnly(!showAgentsOnly)}
-            className={`px-3 py-1 text-xs rounded transition-colors ${
-              showAgentsOnly
-                ? 'bg-blue-600 text-white'
-                : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
-            }`}
-            title={showAgentsOnly ? 'Show all messages' : 'Show AI agents only'}
-          >
-            {showAgentsOnly ? '🤖 Agents Only' : '👥 All Messages'}
-          </button>
-        </div>
-        <div className="flex gap-3 items-end">
-          <textarea
-            ref={textareaRef}
-            value={userPrompt}
-            onChange={(e) => {
-              setUserPrompt(e.target.value);
-              adjustTextareaHeight();
-            }}
-            onKeyDown={handleKeyPress}
-            placeholder={
-              session.status === 'concluded'
-                ? "対話は完了しました。新しい入力はできません。"
-                : "Enter your question or topic for dynamic dialogue..."
-            }
-            className={`flex-1 px-3 py-2 border text-gray-100 rounded resize-none min-h-[40px] max-h-[120px] focus:ring-2 focus:ring-purple-500 focus:border-transparent ${
-              session.status === 'concluded'
-                ? 'bg-gray-800 border-gray-800 text-gray-500 cursor-not-allowed'
-                : 'bg-gray-700 border-gray-600'
-            }`}
-            disabled={isProcessing || session.status === 'concluded'}
-          />
-          <button
-            onClick={startDynamicDialogue}
-            disabled={!userPrompt.trim() || isProcessing || session.status === 'concluded'}
-            className={`px-4 py-2 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-              session.status === 'concluded'
-                ? 'bg-gray-600'
+      {/* Soft Floating Input Dock */}
+      <div className="flex-shrink-0 border-t border-[var(--yui-border)] yui-surface px-4 py-3">
+        <div className="max-w-3xl mx-auto">
+          <div className="flex gap-2.5 items-end yui-card rounded-2xl p-2">
+            <label htmlFor="v2-prompt-input" className="sr-only">
+              Question or topic for dynamic dialogue
+            </label>
+            <textarea
+              id="v2-prompt-input"
+              ref={textareaRef}
+              value={userPrompt}
+              onChange={(e) => {
+                setUserPrompt(e.target.value);
+                adjustTextareaHeight();
+              }}
+              onKeyDown={handleKeyPress}
+              placeholder={
+                session.status === 'concluded'
+                  ? '対話は完了しました。新しい入力はできません。'
+                  : '問いをここに置いてください…'
+              }
+              className={`yui-auto-textarea flex-1 px-3 py-2 text-sm bg-transparent text-[var(--yui-ink)] placeholder:text-[var(--yui-ink-subtle)] border-0 focus:outline-none ${
+                session.status === 'concluded' ? 'opacity-50 cursor-not-allowed' : ''
+              }`}
+              disabled={isProcessing || session.status === 'concluded'}
+            />
+            <button
+              type="button"
+              onClick={startDynamicDialogue}
+              disabled={!userPrompt.trim() || isProcessing || session.status === 'concluded'}
+              className={`px-4 py-2 text-sm font-medium rounded-xl transition-opacity disabled:opacity-40 disabled:cursor-not-allowed ${
+                session.status === 'concluded'
+                  ? 'bg-[var(--yui-surface-subtle)] text-[var(--yui-ink-subtle)]'
+                  : session.status === 'completed'
+                  ? 'bg-[var(--yui-warm)] text-white hover:opacity-90'
+                  : 'bg-[var(--yui-accent)] text-white hover:opacity-90'
+              }`}
+            >
+              {session.status === 'concluded'
+                ? '完了'
+                : isProcessing
+                ? 'Processing...'
                 : session.status === 'completed'
-                ? 'bg-orange-600 hover:bg-orange-700'
-                : 'bg-purple-600 hover:bg-purple-700'
-            }`}
-          >
-            {session.status === 'concluded'
-              ? '完了'
-              : isProcessing
-              ? 'Processing...'
-              : session.status === 'completed'
-                ? 'Continue'
-                : 'Start'
-            }
-          </button>
-        </div>
-        <div className="flex items-center justify-between mt-2 text-xs text-gray-500">
-          <span>v2.0: Dynamic consensus-based dialogue</span>
-          {session.status !== 'concluded' && <span>Cmd/Ctrl + Enter to submit</span>}
-        </div>
-        {session.status === 'concluded' && (
-          <div className="mt-1 text-xs text-green-400 font-medium">
-            ✅ 対話完了 - この議論は終了しました
+                  ? 'Continue'
+                  : 'Start'
+              }
+            </button>
           </div>
-        )}
-        {session.status === 'completed' && (
-          <div className="mt-1 text-xs text-orange-400 font-medium">
-            ✅ 対話完了 - 継続する場合は新しい議論になります
+          <div className="flex items-center justify-between mt-1.5 px-1 text-[11px] text-[var(--yui-ink-subtle)]">
+            <span>v2.0 — Dynamic consensus-based dialogue</span>
+            {session.status !== 'concluded' && <span>Cmd / Ctrl + Enter to submit</span>}
           </div>
-        )}
+          {session.status === 'concluded' && (
+            <div className="mt-1 px-1 text-xs text-[var(--yui-sage)] font-medium">
+              対話完了 — この議論は終了しました
+            </div>
+          )}
+          {session.status === 'completed' && (
+            <div className="mt-1 px-1 text-xs text-[var(--yui-warm-ink)] font-medium">
+              対話完了 — 継続する場合は新しい議論になります
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

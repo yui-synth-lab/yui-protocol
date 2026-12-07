@@ -139,8 +139,11 @@ const ThreadView: React.FC<ThreadViewProps> = ({ session, availableAgents, onSes
     setShowContinueButton(hasProgress && !isCompleted);
   }, [session.messages, session.stageHistory, session.status]);
 
-  // Auto-resize textarea based on content
+  // Auto-resize textarea: prefer native CSS field-sizing: content (Modern Web Guidance)
   useEffect(() => {
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content')) {
+      return;
+    }
     if (textareaRef.current) {
       const textarea = textareaRef.current;
       textarea.style.height = 'auto';
@@ -275,9 +278,13 @@ const ThreadView: React.FC<ThreadViewProps> = ({ session, availableAgents, onSes
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      // IME-safe enter-to-submit (Modern Web Guidance: ime-safe-enter-submit)
+      if (e.nativeEvent.isComposing || e.keyCode === 229) {
+        return;
+      }
       handleSubmit(e);
     }
   };
@@ -295,31 +302,32 @@ const ThreadView: React.FC<ThreadViewProps> = ({ session, availableAgents, onSes
   ];
 
   return (
-    <div className="flex flex-col h-full bg-gray-900">
+    <div className="flex flex-col h-full">
       {/* Header - Fixed at top */}
-      <div className="flex-shrink-0 border-b border-gray-700 p-4 bg-gray-800">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-semibold text-white">{session.title}</h1>
-            <p className="text-sm text-gray-300">
+      <div className="flex-shrink-0 border-b border-[var(--yui-border)] px-5 py-3.5 yui-surface">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight text-[var(--yui-ink)] truncate">{session.title}</h1>
+            <p className="text-xs text-[var(--yui-ink-subtle)] truncate mt-0.5">
               {session.agents.map(agent => agent.name).join(', ')}
             </p>
           </div>
-          <div className="flex items-center space-x-3">
+          <div className="flex items-center gap-3 flex-shrink-0">
             <button
+              type="button"
               onClick={() => setShowAgentsOnly(!showAgentsOnly)}
-              className={`px-3 py-1 text-xs rounded transition-colors ${
+              className={`px-3 py-1 text-xs font-medium rounded-full border transition-colors ${
                 showAgentsOnly
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-gray-700 text-gray-300 hover:bg-gray-600'
+                  ? 'bg-[var(--yui-accent-soft)] text-[var(--yui-accent-ink)] border-[var(--yui-accent)]'
+                  : 'bg-[var(--yui-surface-subtle)] text-[var(--yui-ink-muted)] border-[var(--yui-border)] hover:text-[var(--yui-ink)]'
               }`}
               title={showAgentsOnly ? 'Show all messages' : 'Show AI agents only'}
             >
-              {showAgentsOnly ? '🤖 Agents Only' : '👥 All Messages'}
+              {showAgentsOnly ? 'Agents Only' : 'All Messages'}
             </button>
-            <div className="flex items-center space-x-2">
-              <div className={`w-3 h-3 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`}></div>
-              <span className="text-sm text-gray-300">
+            <div className="flex items-center gap-1.5">
+              <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-[var(--yui-sage)]' : 'bg-[var(--yui-danger)]'}`} />
+              <span className="text-xs text-[var(--yui-ink-muted)]">
                 {isConnected ? 'Connected' : 'Disconnected'}
               </span>
             </div>
@@ -328,7 +336,7 @@ const ThreadView: React.FC<ThreadViewProps> = ({ session, availableAgents, onSes
       </div>
 
       {/* Stage Indicator - Fixed below header */}
-      <div className="flex-shrink-0 border-b border-gray-700 p-4 bg-gray-800">
+      <div className="flex-shrink-0 border-b border-[var(--yui-border)] px-5 py-3 yui-surface-subtle">
         <StageIndicator
           currentStage={currentStage}
           complete={session.status === 'completed'}
@@ -336,7 +344,7 @@ const ThreadView: React.FC<ThreadViewProps> = ({ session, availableAgents, onSes
       </div>
 
       {/* Messages - Scrollable area */}
-      <div className="flex-1 min-h-0 overflow-hidden bg-gray-900">
+      <div className="flex-1 min-h-0 overflow-hidden">
         <MessagesView
           session={session}
           availableAgents={availableAgents}
@@ -349,39 +357,46 @@ const ThreadView: React.FC<ThreadViewProps> = ({ session, availableAgents, onSes
         />
       </div>
 
-      {/* Input Area - Fixed at bottom */}
-      <div className="flex-shrink-0 border-t border-gray-700 p-4 bg-gray-800">
-        <form onSubmit={handleSubmit} className="flex space-x-2">
-          <textarea
-            ref={textareaRef}
-            value={userPrompt}
-            onChange={(e) => setUserPrompt(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Enter your prompt... (Enter to send, Shift+Enter for new line)"
-            className="flex-1 resize-none border border-gray-600 rounded-lg px-3 py-2 bg-gray-700 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            rows={1}
-            disabled={isProcessing || !isConnected}
-          />
-          <button
-            type="submit"
-            disabled={!userPrompt.trim() || isProcessing || !isConnected}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isProcessing ? 'Processing...' : 'Send'}
-          </button>
-        </form>
-        
-        {showContinueButton && (
-          <div className="mt-2">
-            <button
-              onClick={() => handleSendPrompt('Continue from previous session')}
+      {/* Input Area - Soft dock at bottom */}
+      <div className="flex-shrink-0 border-t border-[var(--yui-border)] px-4 py-3 yui-surface">
+        <div className="max-w-3xl mx-auto">
+          <form onSubmit={handleSubmit} className="flex items-end gap-2.5 yui-card rounded-2xl p-2">
+            <label htmlFor="v1-prompt-input" className="sr-only">
+              Dialogue prompt
+            </label>
+            <textarea
+              id="v1-prompt-input"
+              ref={textareaRef}
+              value={userPrompt}
+              onChange={(e) => setUserPrompt(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Enter your prompt... (Enter to send, Shift+Enter for new line)"
+              className="yui-auto-textarea flex-1 bg-transparent px-3 py-2 text-sm text-[var(--yui-ink)] placeholder:text-[var(--yui-ink-subtle)] border-0 focus:outline-none"
+              rows={1}
               disabled={isProcessing || !isConnected}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            />
+            <button
+              type="submit"
+              disabled={!userPrompt.trim() || isProcessing || !isConnected}
+              className="px-4 py-2 text-sm font-medium bg-[var(--yui-accent)] text-white rounded-xl hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
             >
-              Continue Session
+              {isProcessing ? 'Processing...' : 'Send'}
             </button>
-          </div>
-        )}
+          </form>
+
+          {showContinueButton && (
+            <div className="mt-2">
+              <button
+                type="button"
+                onClick={() => handleSendPrompt('Continue from previous session')}
+                disabled={isProcessing || !isConnected}
+                className="px-4 py-1.5 text-xs font-medium bg-[var(--yui-sage-soft)] text-[var(--yui-ink)] border border-[var(--yui-border-strong)] rounded-full hover:opacity-85 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity"
+              >
+                Continue Session
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
