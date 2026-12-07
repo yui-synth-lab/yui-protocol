@@ -23,7 +23,7 @@ const StageIndicator: React.FC<StageIndicatorProps> = ({
   ];
 
   const getStageInfo = (stage: DialogueStage) => {
-    const stageInfo = {
+    const stageInfo: Partial<Record<DialogueStage, { label: string; icon: string; color: string }>> = {
       'individual-thought': { label: 'Individual', icon: '🧠', color: 'blue' },
       'mutual-reflection': { label: 'Reflection', icon: '🔄', color: 'green' },
       'mutual-reflection-summary': { label: 'Summary', icon: '📝', color: 'gray' },
@@ -34,7 +34,7 @@ const StageIndicator: React.FC<StageIndicatorProps> = ({
       'output-generation': { label: 'Output', icon: '📤', color: 'indigo' },
       'finalize': { label: 'Finalize', icon: '✅', color: 'green' }
     };
-    return stageInfo[stage];
+    return stageInfo[stage] ?? { label: stage, icon: '•', color: 'gray' };
   };
 
 

@@ -81,7 +81,7 @@ const MessagesView: React.FC<MessagesViewProps> = ({
   const getStageLabel = (stage?: DialogueStage) => {
     if (!stage) return '';
 
-    const stageLabels = {
+    const stageLabels: Record<string, string> = {
       'individual-thought': '🧠 Individual Thought',
       'mutual-reflection': '🔄 Mutual Reflection',
       'mutual-reflection-summary': '📋 Mutual Reflection Summary',
@@ -92,6 +92,7 @@ const MessagesView: React.FC<MessagesViewProps> = ({
       'output-generation': '📤 Output Generation',
       'finalize': '✅ Finalize',
       'facilitator': '🧭 Facilitator',
+      'voting': '🗳️ Voting',
       'perspective-shift': '🔄 Perspective Shift',
       'deep-dive': '🔍 Deep Dive',
       'clarification': '❓ Clarification',
@@ -103,7 +104,7 @@ const MessagesView: React.FC<MessagesViewProps> = ({
 
   const getStageColor = (stage?: DialogueStage) => {
     if (!stage) return 'bg-gray-900';
-    const stageColors = {
+    const stageColors: Record<string, string> = {
       'individual-thought': 'bg-blue-900 border-blue-800 text-blue-100',
       'mutual-reflection': 'bg-green-900 border-green-800 text-green-100',
       'mutual-reflection-summary': 'bg-blue-900 border-blue-800 text-blue-100',
@@ -114,6 +115,7 @@ const MessagesView: React.FC<MessagesViewProps> = ({
       'output-generation': 'bg-indigo-900 border-indigo-800 text-indigo-100',
       'finalize': 'bg-green-900 border-green-800 text-green-100',
       'facilitator': 'bg-amber-900 border-amber-800 text-amber-100',
+      'voting': 'bg-indigo-900 border-indigo-800 text-indigo-100',
       'perspective-shift': 'bg-purple-900 border-purple-800 text-purple-100',
       'deep-dive': 'bg-blue-900 border-blue-800 text-blue-100',
       'clarification': 'bg-yellow-900 border-yellow-800 text-yellow-100',

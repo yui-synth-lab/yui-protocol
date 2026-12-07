@@ -18,6 +18,18 @@
     "declaration": false,
     "types": ["node", "express"]
   },
-  "include": ["src/server", "src/kernel", "src/agents", "src/templates", "src/types"],
+  "include": [
+    "src/server",
+    "src/kernel",
+    "src/agents",
+    "src/bootstrap",
+    "src/config",
+    "src/dialogue",
+    "src/llm",
+    "src/orchestration",
+    "src/templates",
+    "src/types",
+    "src/utils"
+  ],
   "exclude": ["src/ui", "src/main.tsx", "src/index.css", "node_modules/@types/babel__traverse"]
 } 
