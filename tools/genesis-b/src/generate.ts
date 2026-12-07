@@ -149,14 +149,17 @@ export function generate(): Case[] {
     content: `投票: yoga-001\n理由: hekito-001 の分析も良かったが、全体をまとめるのは陽雅が適任`, expected: { votedAgent: 'yoga-001' } });
   add({ id: 'break.sectionvsbody.en-mention-before', kind: 'extract', klass: 'break', inv: ['INV-09'], voter: V,
     content: `kanshi-001 raised a great point earlier.\n\nVote: yoga-001\nReason: best synthesis`, expected: { votedAgent: 'yoga-001' } });
-  // INV-04 JSON 優先
+  // INV-04 JSON 優先（独立監査 J2 により保留へ移動: JSON と正規表現の混在・競合時の優先規則は仕様/既存テストに根拠がなく、実装コメント由来。INV-10 複数候補併記とも整合せず期待値を規則で一意に導けない）
   const j = (t: string) => JSON.stringify([{ voterId: V, targetId: t, reason: 'r' }]);
-  add({ id: 'rule.json-over-line.ja', kind: 'extract', klass: 'rule', inv: ['INV-04'], voter: V,
-    content: `${j('hekito-001')}\n\n投票: yoga-001\n理由: x`, expected: { votedAgent: 'hekito-001' } });
-  add({ id: 'rule.json-over-line.en', kind: 'extract', klass: 'rule', inv: ['INV-04'], voter: V,
-    content: `Vote: yoga-001\nReason: x\n\n${j('hekito-001')}`, expected: { votedAgent: 'hekito-001' } });
-  add({ id: 'rule.json-over-direct', kind: 'extract', klass: 'rule', inv: ['INV-04'], voter: V,
-    content: `yoga-001に投票します。\n${j('hekito-001')}`, expected: { votedAgent: 'hekito-001' } });
+  add({ id: 'rule.json-over-line.ja', kind: 'extract', klass: 'rule', inv: ['INV-04', 'INV-10'], voter: V,
+    content: `${j('hekito-001')}\n\n投票: yoga-001\n理由: x`,
+    hold: 'J2独立監査: INV-04(JSON優先)は vote-parser.ts 実装コメント由来で仕様/既存テストに根拠がなく、異なる2候補の併記(INV-10)として期待値を一意に導けない' });
+  add({ id: 'rule.json-over-line.en', kind: 'extract', klass: 'rule', inv: ['INV-04', 'INV-10'], voter: V,
+    content: `Vote: yoga-001\nReason: x\n\n${j('hekito-001')}`,
+    hold: 'J2独立監査: INV-04(JSON優先)は vote-parser.ts 実装コメント由来で仕様/既存テストに根拠がなく、異なる2候補の併記(INV-10)として期待値を一意に導けない' });
+  add({ id: 'rule.json-over-direct', kind: 'extract', klass: 'rule', inv: ['INV-04', 'INV-10'], voter: V,
+    content: `yoga-001に投票します。\n${j('hekito-001')}`,
+    hold: 'J2独立監査: INV-04(JSON優先)は vote-parser.ts 実装コメント由来で仕様/既存テストに根拠がなく、異なる2候補の併記(INV-10)として期待値を一意に導けない' });
   // INV-05 / INV-13 JSON 周り
   add({ id: 'rule.json-picks-own-entry', kind: 'extract', klass: 'rule', inv: ['INV-05'], voter: V,
     content: JSON.stringify([{ voterId: 'kanshi-001', targetId: 'yui-000', reason: 'a' }, { voterId: V, targetId: 'hekito-001', reason: 'b' }]),
@@ -164,18 +167,20 @@ export function generate(): Case[] {
   add({ id: 'rule.json-own-entry-first-of-many', kind: 'extract', klass: 'rule', inv: ['INV-05'], voter: V,
     content: JSON.stringify([{ voterId: V, targetId: 'hekito-001', reason: 'b' }, { voterId: 'kanshi-001', targetId: 'yui-000', reason: 'a' }]),
     expected: { votedAgent: 'hekito-001' } });
+  // JSON voterId の大小文字非区別は VOTE_ANALYSIS_PROMPT:128「Use the exact agent IDs as provided」および既存実装 stage-summarizer.ts(大小文字区別)と整合せず、既存テストにも根拠がないため独立監査 J2 で保留へ移動
   add({ id: 'rule.json-voterid-uppercase', kind: 'extract', klass: 'rule', inv: ['INV-06', 'INV-05'], voter: V,
-    content: JSON.stringify([{ voterId: 'EIRO-001', targetId: 'hekito-001', reason: 'b' }]), expected: { votedAgent: 'hekito-001' } });
-  // ↑は JSON 経路が外れても正規表現経路が偶然 hekito-001 を拾うため弁別力が弱い（M4 生存で判明）。
-  // 以下は agents 順で自分(eiro-001)が先に現れるため、JSON 経路が外れると null になる（ミュータント結果を見て追加）。
+    content: JSON.stringify([{ voterId: 'EIRO-001', targetId: 'hekito-001', reason: 'b' }]),
+    hold: 'J2独立監査: JSON voterId の大小文字非区別は仕様(VOTE_ANALYSIS_PROMPT:128 exact IDs)・既存テストに根拠がなく、vote-parser.ts 実装由来のため保留' });
   add({ id: 'rule.json-voterid-uppercase-2', kind: 'extract', klass: 'rule', inv: ['INV-06', 'INV-05'], voter: V,
-    content: JSON.stringify([{ voterId: 'EIRO-001', targetId: 'yoga-001', reason: 'b' }]), expected: { votedAgent: 'yoga-001' } });
+    content: JSON.stringify([{ voterId: 'EIRO-001', targetId: 'yoga-001', reason: 'b' }]),
+    hold: 'J2独立監査: JSON voterId の大小文字非区別は仕様(VOTE_ANALYSIS_PROMPT:128 exact IDs)・既存テストに根拠がなく、vote-parser.ts 実装由来のため保留' });
   add({ id: 'rule.line-target-uppercase', kind: 'extract', klass: 'rule', inv: ['INV-06'], voter: V,
     content: '投票: HEKITO-001\n理由: x', expected: { votedAgent: 'hekito-001' } });
   add({ id: 'rule.en-line-target-uppercase', kind: 'extract', klass: 'rule', inv: ['INV-06'], voter: V,
     content: 'Agent Vote: Yoga-001\nReason: x', expected: { votedAgent: 'yoga-001' } });
   add({ id: 'rule.malformed-json-then-line', kind: 'extract', klass: 'rule', inv: ['INV-13'], voter: V,
-    content: `[{"voterId": "${V}", "targetId": }]\n投票: yoga-001\n理由: x`, expected: { votedAgent: 'yoga-001' } });
+    content: `[{"voterId": "${V}", "targetId": }]\n投票: yoga-001\n理由: x`,
+    hold: 'J2独立監査: INV-13(壊れたJSONで無言フォールバック禁止→null)と実装者期待値(yoga-001: regexフォールバック)が食い違い、仕様/既存テストにフォールバック契約がないため保留' });
   add({ id: 'rule.malformed-json-alone', kind: 'extract', klass: 'rule', inv: ['INV-13'], voter: V,
     content: `[{"voterId": "${V}", "targetId": }]`, expected: { votedAgent: null } });
   add({ id: 'rule.json-numeric-target', kind: 'extract', klass: 'rule', inv: ['INV-13'], voter: V,
