@@ -1,4 +1,4 @@
-import type { ConsensusIndicator } from '../types/consensus.js';
+import { type ConsensusIndicator, isUsableLiveVote, wantsToContinue, strictMajority } from '../types/consensus.js';
 
 export type ConvergenceReason = 'natural_consensus' | 'max_rounds' | 'facilitator_decision' | 'high_satisfaction';
 
@@ -56,23 +56,23 @@ export class ConvergenceJudge {
     // パース不能フォールバック・推定票・エラーエントリを実測値平均から除外する一方、
     // 定足数・真の過半数は全参加者数ベース（Math.floor(n / 2) + 1）で評価する
     const totalParticipants = consensusData.length;
-    const validConsensus = consensusData.filter(c => !c.isFallback && c.parseStatus !== 'error');
+    const validConsensus = consensusData.filter(isUsableLiveVote);
     const totalAgentsChecked = validConsensus.length;
-    const readyToMoveCount = validConsensus.filter(c => c.readyToMove).length;
+    const readyToMoveCount = validConsensus.filter(c => !wantsToContinue(c)).length;
     const averageSatisfaction = totalAgentsChecked > 0
       ? validConsensus.reduce((sum, c) => sum + c.satisfactionLevel, 0) / totalAgentsChecked
       : 0;
-    const majorityThreshold = Math.floor(totalParticipants / 2) + 1;
+    const majorityThreshold = strictMajority(totalParticipants);
     const hasQuorum = totalParticipants > 0 && totalAgentsChecked >= majorityThreshold;
-    // 継続票過半数による早期終了が発生したラウンドでは通常収束させない
-    const hasEarlyExitEstimation = consensusData.some(c => c.parseStatus === 'estimated');
+    // Collection order and the presence of estimated votes must not decide convergence.
+    const hasContinuingMajority = validConsensus.filter(wantsToContinue).length >= majorityThreshold;
 
     const budgetExceeded =
       this.config.maxLlmCallsPerSession !== undefined &&
       llmCallsSoFar !== undefined &&
       llmCallsSoFar >= this.config.maxLlmCallsPerSession;
 
-    const canConvergeNormally = hasQuorum && !hasEarlyExitEstimation;
+    const canConvergeNormally = hasQuorum && !hasContinuingMajority;
 
     const consensusConverged =
       canConvergeNormally &&
@@ -85,7 +85,7 @@ export class ConvergenceJudge {
       readyToMoveCount >= majorityThreshold &&
       round >= this.config.minRoundsForSatisfactionConvergence;
 
-    // 通常収束経路はすべて真の過半数定足数＆非早期終了を要求する（バジェット超過は別扱い）
+    // 通常収束経路はすべて真の過半数定足数＆継続票が過半数未満を要求する（バジェット超過は別扱い）
     const converged = budgetExceeded ||
       (canConvergeNormally && (!dialogueState.shouldContinue || consensusConverged || satisfactionConverged));
 
@@ -95,10 +95,10 @@ export class ConvergenceJudge {
 
     // 収束理由の判定（従来ロジックの優先順位を維持し、バジェット超過を追加）
     let reason: ConvergenceReason;
-    if (satisfactionConverged) {
-      reason = 'natural_consensus';
-    } else if (budgetExceeded) {
+    if (budgetExceeded) {
       reason = 'facilitator_decision';
+    } else if (satisfactionConverged) {
+      reason = 'natural_consensus';
     } else if (!dialogueState.shouldContinue) {
       reason = 'facilitator_decision';
     } else if (consensusConverged) {

@@ -20,14 +20,14 @@ describe('ConvergenceJudge', () => {
   });
 
   it('converges when the facilitator decides to stop', () => {
-    const data = [indicator(5, false), indicator(5, false)];
+    const data = [indicator(5, true), indicator(5, true)];
     const decision = defaultJudge.judge(data, { shouldContinue: false, overallConsensus: 5 }, 1);
     expect(decision.converged).toBe(true);
     expect(decision.reason).toBe('facilitator_decision');
   });
 
   it('converges on high overall consensus only after the minimum round (default 3)', () => {
-    const data = [indicator(7, false), indicator(7, false)];
+    const data = [indicator(7, true), indicator(7, true)];
     const early = defaultJudge.judge(data, { shouldContinue: true, overallConsensus: 7.5 }, 2);
     expect(early.converged).toBe(false);
 
@@ -45,6 +45,11 @@ describe('ConvergenceJudge', () => {
     expect(decision.readyToMoveCount).toBe(2);
   });
 
+  it('vetoes normal convergence when a continuing majority exists, even for facilitator stop', () => {
+    const data = [indicator(9, false), indicator(9, false), indicator(9, true)];
+    expect(defaultJudge.judge(data, { shouldContinue: false, overallConsensus: 9 }, 3).converged).toBe(false);
+  });
+
   it('does not converge below thresholds', () => {
     const data = [indicator(5, false), indicator(6, true)];
     const decision = defaultJudge.judge(data, { shouldContinue: true, overallConsensus: 6 }, 10);
@@ -53,7 +58,7 @@ describe('ConvergenceJudge', () => {
 
   it('respects a configured convergenceThreshold', () => {
     const strictJudge = new ConvergenceJudge({ convergenceThreshold: 9.0 });
-    const data = [indicator(7, false)];
+    const data = [indicator(7, true)];
     const decision = strictJudge.judge(data, { shouldContinue: true, overallConsensus: 8.5 }, 5);
     expect(decision.converged).toBe(false);
 

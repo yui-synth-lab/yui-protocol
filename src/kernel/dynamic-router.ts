@@ -181,7 +181,8 @@ export class DynamicDialogueRouter {
         const consensusMessage = createConsensusMessage(
           session.consensusHistory![session.consensusHistory!.length - 1],
           sessionId,
-          agentList.map(a => a.getAgent())
+          agentList.map(a => a.getAgent()),
+          language
         );
         messages.push(consensusMessage);
 

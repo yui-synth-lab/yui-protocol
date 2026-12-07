@@ -1,5 +1,7 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { ConsensusCollector } from '../src/orchestration/v2/consensus-collector.js';
+import { FacilitatorAgent } from '../src/agents/facilitator-agent.js';
+import type { DialogueAgent } from '../src/dialogue/contracts.js';
 import { ConvergenceJudge } from '../src/dialogue/convergence-judge.js';
 import { resolveLLMExecutorConfig } from '../src/llm/factory.js';
 import { V2ConfigLoader, getV2ModelTierConfig } from '../src/config/v2-config-loader.js';
@@ -120,6 +122,30 @@ describe('W-118 review regressions', () => {
       expect(res.readyToMove).toBe(false);
     });
 
+    it.each([
+      '{"satisfaction":9 "readyToConclude":true',
+      '{"satisfaction":9,"readyToConclude":false,"readyToConclude":true}',
+      '{"satisfaction":9,"readyToConclude":true,"readyTo\\u0043onclude":false}',
+      '{"satisfaction":9,"readyToConclude":true,"additionalPoints":',
+      '{"satisfaction":9,"readyToConclude":true,}',
+      'Satisfaction: 9 /100\nReady to conclude: Yes',
+      '[1, {"satisfaction":9,"readyToConclude":true}',
+      '{garbage, {"satisfaction":9,"readyToConclude":true}',
+      'Satisfaction: 10\nReady to conclude: No\nReady to conclude: Yes',
+      'Satisfaction: 1\nSatisfaction: 10\nReady to conclude: Yes'
+    ])('rejects invalid JSON syntax or satisfaction format: %s', (input) => {
+      expect(collector.parseConsensusResponse(input, 'a')).toMatchObject({
+        parseStatus: 'fallback', isFallback: true, readyToMove: false
+      });
+    });
+
+    it('keeps legitimate fenced EOF recovery and decodes escaped reasoning', () => {
+      const input = '```json\n{"satisfaction":9,"readyToConclude":true,"additionalPoints":false,"reasoning":"\\u9759';
+      expect(collector.parseConsensusResponse(input, 'a')).toMatchObject({
+        parseStatus: 'recovered', readyToMove: true, reasoning: '静'
+      });
+    });
+
     it('accepts valid strict JSON votes as parsed', () => {
       const res = collector.parseConsensusResponse(
         '{"satisfaction":8,"readyToConclude":true,"additionalPoints":false,"reasoning":"agreed"}',
@@ -170,6 +196,30 @@ describe('W-118 review regressions', () => {
 
       const decision = judge.judge(votes, { shouldContinue: false, overallConsensus: 10 }, 5);
       expect(decision.converged).toBe(false);
+    });
+
+    it('does not converge with the same continuing majority in either collection order', async () => {
+      const collector = new ConsensusCollector();
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      try {
+        for (const order of [[false, false, false, true, true], [true, true, false, false, false]]) {
+          const agents = order.map((_, i) => ({ getAgent: () => ({ id: String(i), name: String(i) }) })) as unknown as DialogueAgent[];
+          const votes = await collector.gather(agents, [], 'en', 3, async agent => {
+            const ready = order[Number(agent.getAgent().id)];
+            return collector.parseConsensusResponse(JSON.stringify({ satisfaction: 9, readyToConclude: ready, additionalPoints: !ready }), agent.getAgent().id);
+          });
+          const overall = FacilitatorAgent.prototype.calculateOverallConsensus(votes);
+          expect(new ConvergenceJudge().judge(votes, { shouldContinue: true, overallConsensus: overall }, 3).converged).toBe(false);
+        }
+        const agents = Array.from({ length: 5 }, (_, i) => ({ getAgent: () => ({ id: String(i), name: String(i) }) })) as unknown as DialogueAgent[];
+        const malformed = await collector.gather(agents, [], 'en', 3, async agent =>
+          collector.parseConsensusResponse('{"satisfaction":9 "readyToConclude":true', agent.getAgent().id)
+        );
+        expect(malformed.every(v => v.isFallback)).toBe(true);
+        expect(new ConvergenceJudge().judge(malformed, { shouldContinue: true, overallConsensus: 0 }, 3).converged).toBe(false);
+      } finally {
+        random.mockRestore();
+      }
     });
 
     it('requires strict majority (>50%) for even participant counts (2/4 does NOT converge)', () => {

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 
+import { classifyVote, summarizeHistoryVotes } from '../types/consensus.js';
 import { AgentConsensusData } from '../types/index.js';
 
 interface ConsensusIndicatorProps {
@@ -63,11 +64,12 @@ const ConsensusIndicator: React.FC<ConsensusIndicatorProps> = ({
 
       {/* Expanded Details */}
       {expanded && (() => {
-        const validAgents = consensusData.filter(a => !a.isFallback && a.parseStatus !== 'error');
+        const summary = summarizeHistoryVotes(consensusData);
+        const validAgents = summary.valid;
         const validAvg = validAgents.length > 0
           ? validAgents.reduce((sum, a) => sum + a.satisfaction, 0) / validAgents.length
           : 0;
-        const quorumThreshold = Math.floor(consensusData.length / 2) + 1;
+        const quorumThreshold = summary.threshold;
 
         return (
         <div className="mt-3 space-y-3">
@@ -76,12 +78,17 @@ const ConsensusIndicator: React.FC<ConsensusIndicatorProps> = ({
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2">
                   <span className="text-purple-200 font-medium">{agent.agentName}</span>
-                  {agent.parseStatus === 'estimated' && (
+                  {classifyVote(agent) === 'estimated' && (
                     <span className="px-1.5 py-0.5 bg-slate-600 text-slate-100 text-[10px] rounded">
                       Estimated
                     </span>
                   )}
-                  {(agent.isFallback || agent.parseStatus === 'error') && agent.parseStatus !== 'estimated' && (
+                  {classifyVote(agent) === 'unknown' && (
+                    <span className="px-1.5 py-0.5 bg-slate-600 text-slate-100 text-[10px] rounded">
+                      Unknown provenance
+                    </span>
+                  )}
+                  {classifyVote(agent) === 'invalid' && (
                     <span className="px-1.5 py-0.5 bg-amber-600 text-white text-[10px] rounded">
                       Fallback
                     </span>
@@ -145,7 +152,7 @@ const ConsensusIndicator: React.FC<ConsensusIndicatorProps> = ({
               <div className="text-center">
                 <div className="text-purple-400">Ready</div>
                 <div className="text-white font-bold">
-                  {validAgents.filter(a => a.readyToMove).length}/{consensusData.length}
+                  {summary.ready}/{consensusData.length}
                 </div>
               </div>
               <div className="text-center">
@@ -157,7 +164,7 @@ const ConsensusIndicator: React.FC<ConsensusIndicatorProps> = ({
               <div className="text-center">
                 <div className="text-purple-400">Questions</div>
                 <div className="text-white font-bold">
-                  {consensusData.reduce((sum, a) => sum + a.questions.length, 0)}
+                  {validAgents.reduce((sum, a) => sum + a.questions.length, 0)}
                 </div>
               </div>
             </div>

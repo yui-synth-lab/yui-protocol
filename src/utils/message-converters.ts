@@ -1,5 +1,5 @@
 import { Message, SessionConsensusSnapshot, Agent } from '../types/index.js';
-import { FacilitatorLog } from '../types/consensus.js';
+import { FacilitatorLog, summarizeHistoryVotes } from '../types/consensus.js';
 
 export function createFacilitatorMessage(
   facilitatorLog: FacilitatorLog,
@@ -95,6 +95,8 @@ export function createConsensusMessage(
   language: 'ja' | 'en' = 'ja'
 ): Message {
   const { round, timestamp, overallConsensus, agentConsensus } = consensusSnapshot;
+  const summary = summarizeHistoryVotes(agentConsensus);
+  const totalAgents = agentConsensus.length;
 
   let content: string;
   if (language === 'en') {
@@ -138,30 +140,21 @@ export function createConsensusMessage(
       }
     });
 
-    // Discussion progress judgment
-    const readyToMoveCount = agentConsensus.filter(a => a.readyToMove).length;
-    const totalAgents = agentConsensus.length;
-
-    // Identify early exit agents
-    const earlyExitAgents = agentConsensus.filter(a =>
-      a.reasoning?.includes('Early exit') || a.reasoning?.includes('estimated based on')
-    );
-
-    content += `\n**Discussion Progress:**\n`;
-    content += `- Ready to proceed: ${readyToMoveCount}/${totalAgents} agents\n`;
-    content += `- Additional discussion requested: ${agentConsensus.filter(a => a.additionalPoints).length} agents\n`;
-
-    if (earlyExitAgents.length > 0) {
-      const actualResponseCount = totalAgents - earlyExitAgents.length;
-      content += `\n*📊 Note: ${earlyExitAgents.length} agent(s) used estimated values based on ${actualResponseCount} actual responses (early exit)*\n`;
-    }
-
-    if (overallConsensus >= 8.0) {
-      content += `\n✅ **High Consensus Achieved** - Ready for convergence`;
+    content += '\n**Discussion Progress:**\n';
+    content += '- Valid votes: ' + summary.valid.length + '/' + totalAgents + ' agents (quorum: ' + summary.threshold + ')\n';
+    content += '- Ready to proceed: ' + summary.ready + '/' + totalAgents + ' agents\n';
+    content += '- Additional discussion requested: ' + summary.additional + ' agents\n';
+    if (summary.estimated) content += '\n*Estimated votes: ' + summary.estimated + ' (excluded)*\n';
+    if (summary.invalid) content += '\n*Invalid/fallback votes: ' + summary.invalid + ' (excluded)*\n';
+    if (summary.unknown) content += '\n*Unknown provenance: ' + summary.unknown + ' (excluded)*\n';
+    if (!summary.canConvergeNormally) {
+      content += '\n⚠️ **Quorum not met / majority wishes to continue** - Normal convergence blocked';
+    } else if (overallConsensus >= 8.0) {
+      content += '\n✅ **High Consensus Achieved** - Convergence subject to the round and decision criteria';
     } else if (overallConsensus >= 6.0) {
-      content += `\n⚖️ **Moderate Consensus** - May need more discussion`;
+      content += '\n⚖️ **Moderate Consensus** - May need more discussion';
     } else {
-      content += `\n🔄 **Consensus Building** - Continued discussion recommended`;
+      content += '\n🔄 **Consensus Building** - Continued discussion recommended';
     }
   } else {
     content = `## 📊 コンセンサス状況 (Round ${round})\n\n`;
@@ -204,42 +197,23 @@ export function createConsensusMessage(
       }
     });
 
-    // 議論継続の判断
-    const validAgents = agentConsensus.filter(a => !a.isFallback && a.parseStatus !== 'error');
-    const readyToMoveCount = validAgents.filter(a => a.readyToMove).length;
-    const totalAgents = agentConsensus.length;
-    const quorumThreshold = Math.floor(totalAgents / 2) + 1;
-    const hasQuorum = totalAgents > 0 && validAgents.length >= quorumThreshold;
-
-    // Early exit したエージェントを識別
-    const earlyExitAgents = agentConsensus.filter(a =>
-      a.parseStatus === 'estimated' || a.reasoning?.includes('Early exit') || a.reasoning?.includes('estimated based on')
-    );
-    const invalidAgents = agentConsensus.filter(a =>
-      (a.isFallback || a.parseStatus === 'error') && a.parseStatus !== 'estimated'
-    );
-
-    content += `\n**議論の進行状況:**\n`;
-    content += `- 有効票: ${validAgents.length}/${totalAgents} エージェント（定足数: ${quorumThreshold}）\n`;
-    content += `- 次へ進む準備完了: ${readyToMoveCount}/${totalAgents} エージェント\n`;
-    content += `- 追加議論希望: ${validAgents.filter(a => a.additionalPoints).length} エージェント\n`;
-
-    if (earlyExitAgents.length > 0) {
-      content += `\n*📊 注: ${earlyExitAgents.length}名のエージェントは早期終了により推定値を使用*\n`;
-    }
-    if (invalidAgents.length > 0) {
-      content += `\n*⚠️ 注: ${invalidAgents.length}名のエージェントの応答は無効/フォールバックとして除外*\n`;
-    }
-
-    if (!hasQuorum || earlyExitAgents.length > 0) {
-      content += `\n⚠️ **定足数未達 / 継続多数** - 現在の票構成では収束できません（議論継続）`;
+    content += '\n**議論の進行状況:**\n';
+    content += '- 有効票: ' + summary.valid.length + '/' + totalAgents + ' エージェント（定足数: ' + summary.threshold + '）\n';
+    content += '- 次へ進む準備完了: ' + summary.ready + '/' + totalAgents + ' エージェント\n';
+    content += '- 追加議論希望: ' + summary.additional + ' エージェント\n';
+    if (summary.estimated) content += '\n*推定票: ' + summary.estimated + '名（除外）*\n';
+    if (summary.invalid) content += '\n*無効/フォールバック票: ' + summary.invalid + '名（除外）*\n';
+    if (summary.unknown) content += '\n*由来不明: ' + summary.unknown + '名（除外）*\n';
+    if (!summary.canConvergeNormally) {
+      content += '\n⚠️ **定足数未達 / 継続多数** - 通常収束できません（議論継続）';
     } else if (overallConsensus >= 8.0) {
-      content += `\n✅ **高い合意達成** - 収束可能な状況です`;
+      content += '\n✅ **高い合意達成** - 収束にはラウンド・判定条件の充足が必要です';
     } else if (overallConsensus >= 6.0) {
-      content += `\n⚖️ **中程度の合意** - もう少し議論が必要かもしれません`;
+      content += '\n⚖️ **中程度の合意** - もう少し議論が必要かもしれません';
     } else {
-      content += `\n🔄 **合意形成中** - 継続的な議論が推奨されます`;
+      content += '\n🔄 **合意形成中** - 継続的な議論が推奨されます';
     }
+
   }
 
   return {

@@ -1,5 +1,5 @@
 import { Agent, Message } from '../types/index.js';
-import { ConsensusIndicator, DialogueState, FacilitatorAction, DynamicRound, FacilitatorLog, DynamicInstruction } from '../types/consensus.js';
+import { isUsableLiveVote, wantsToContinue, strictMajority, ConsensusIndicator, DialogueState, FacilitatorAction, DynamicRound, FacilitatorLog, DynamicInstruction } from '../types/consensus.js';
 import { AIExecutor, createAIExecutor } from '../kernel/ai-executor.js';
 import { InteractionLogger } from '../kernel/interaction-logger.js';
 import { FACILITATOR_ANALYSIS_PROMPT } from '../templates/v2-prompts.js';
@@ -191,7 +191,7 @@ No explanation needed - just the JSON array.`;
     if (indicators.length === 0) return 0;
 
     // パース不能フォールバックやエラーエントリを集計から除外
-    const validIndicators = indicators.filter(ind => !ind.isFallback && ind.parseStatus !== 'error');
+    const validIndicators = indicators.filter(isUsableLiveVote);
     if (validIndicators.length === 0) return 0;
 
     // Separate actual responses from early exit estimations
@@ -205,7 +205,7 @@ No explanation needed - just the JSON array.`;
     );
 
     const avgSatisfaction = validIndicators.reduce((sum, ind) => sum + ind.satisfactionLevel, 0) / validIndicators.length;
-    const readyCount = validIndicators.filter(ind => ind.readyToMove).length;
+    const readyCount = validIndicators.filter(ind => !wantsToContinue(ind)).length;
     // Readiness ratio is evaluated against all participating agents so invalid/fallback votes cannot inflate readiness
     const readyRatio = readyCount / indicators.length;
 
@@ -294,7 +294,7 @@ No explanation needed - just the JSON array.`;
     const readyToMoveCount = consensusData.filter(c => c.readyToMove).length;
     const averageSatisfaction = consensusData.reduce((sum, c) => sum + c.satisfactionLevel, 0) / consensusData.length;
     const noAdditionalPoints = consensusData.filter(c => !c.hasAdditionalPoints).length;
-    const majorityReadyThreshold = Math.ceil(consensusData.length / 2);
+    const majorityReadyThreshold = strictMajority(consensusData.length);
 
     console.log(`[Facilitator] Consensus analysis: satisfaction=${averageSatisfaction.toFixed(1)}, ready=${readyToMoveCount}/${consensusData.length}, round=${roundNumber}`);
 
