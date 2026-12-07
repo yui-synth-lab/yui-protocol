@@ -7,7 +7,7 @@ export class GeminiCliExecutor extends AIExecutor {
 
   constructor(options: AIExecutorOptions) {
     super(options);
-    this.path = this.customConfig.path || 'C:\\Users\\yuyay\\AppData\\Roaming\\npm\\gemini.cmd';
+    this.path = this.customConfig.path || process.env.GEMINI_CLI_PATH || 'gemini';
   }
 
   async execute(prompt: string, personality: string): Promise<AIExecutionResult> {

@@ -20,23 +20,84 @@ export class V2ConfigLoader {
   }
 
   private loadConfig(): V2Settings {
+    let baseConfig: V2Settings;
     try {
       if (fs.existsSync(this.configPath)) {
         const configData = fs.readFileSync(this.configPath, 'utf-8');
         const parsedConfig = JSON.parse(configData) as Partial<V2Settings>;
 
         // デフォルト設定とマージ（部分的な設定ファイルにも対応）
-        return this.mergeWithDefaults(parsedConfig);
+        baseConfig = this.mergeWithDefaults(parsedConfig);
       } else {
         console.warn(`[V2Config] 設定ファイルが見つかりません: ${this.configPath}`);
         console.warn('[V2Config] デフォルト設定を使用します');
-        return DEFAULT_V2_SETTINGS;
+        baseConfig = DEFAULT_V2_SETTINGS;
       }
     } catch (error) {
       console.error(`[V2Config] 設定ファイルの読み込みに失敗: ${error}`);
       console.error('[V2Config] デフォルト設定を使用します');
-      return DEFAULT_V2_SETTINGS;
+      baseConfig = DEFAULT_V2_SETTINGS;
     }
+
+    return this.applyEnvOverrides(baseConfig);
+  }
+
+  private resolveModelTierFromEnv(
+    tierName: 'MECHANICAL' | 'SUMMARY',
+    base?: ModelTierConfig
+  ): ModelTierConfig | undefined {
+    const prefix = `V2_MODEL_TIER_${tierName}`;
+    const disabled = process.env[`${prefix}_DISABLED`];
+    if (disabled && disabled.toLowerCase() === 'true') {
+      return undefined;
+    }
+
+    const envProvider = process.env[`${prefix}_PROVIDER`]?.trim();
+    const envModel = process.env[`${prefix}_MODEL`]?.trim();
+    const envMaxTokensRaw = process.env[`${prefix}_MAX_TOKENS`]?.trim();
+
+    let envMaxTokens: number | undefined;
+    if (envMaxTokensRaw) {
+      const parsed = Number(envMaxTokensRaw);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        envMaxTokens = Math.floor(parsed);
+      } else {
+        console.warn(`[V2Config] Invalid ${prefix}_MAX_TOKENS="${envMaxTokensRaw}", ignoring`);
+      }
+    }
+
+    if (!base && !envProvider && !envModel) {
+      return undefined;
+    }
+
+    const provider = envProvider || base?.provider;
+    const model = envModel || base?.model;
+    if (!provider || !model) {
+      return base;
+    }
+
+    const maxTokens = envMaxTokens ?? base?.maxTokens;
+    return maxTokens !== undefined
+      ? { provider, model, maxTokens }
+      : { provider, model };
+  }
+
+  private applyEnvOverrides(settings: V2Settings): V2Settings {
+    const mechanical = this.resolveModelTierFromEnv('MECHANICAL', settings.modelTiers?.mechanical);
+    const summary = this.resolveModelTierFromEnv('SUMMARY', settings.modelTiers?.summary);
+
+    const hasTiers = mechanical !== undefined || summary !== undefined;
+    const modelTiers = hasTiers
+      ? {
+          ...(mechanical ? { mechanical } : {}),
+          ...(summary ? { summary } : {})
+        }
+      : undefined;
+
+    return {
+      ...settings,
+      modelTiers
+    };
   }
 
   private mergeWithDefaults(partial: Partial<V2Settings>): V2Settings {

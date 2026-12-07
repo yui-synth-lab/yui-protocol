@@ -7,6 +7,12 @@ import { LlamaCppExecutor, LlamaCppLocalExecutor } from './providers/llama-cpp.j
 import { OllamaExecutor } from './providers/ollama.js';
 import { MockExecutor } from './providers/mock.js';
 
+const DEFAULT_PROVIDER_MODELS: Record<string, string> = {
+  openai: 'gpt-5.4-mini',
+  gemini: 'gemini-3-flash-preview',
+  anthropic: 'claude-haiku-4-5-20251001'
+};
+
 // Factory function implementation
 export function createAIExecutor(agentId: string, options?: Partial<AIExecutorOptions>): AIExecutor {
   // During tests, always throw an error to trigger mock executor usage
@@ -14,16 +20,19 @@ export function createAIExecutor(agentId: string, options?: Partial<AIExecutorOp
     throw new Error('AIExecutor implementation not available, using mock executor');
   }
 
+  const defaultProvider = process.env.DEFAULT_LLM_PROVIDER || 'openai';
+  const defaultModel = process.env.DEFAULT_LLM_MODEL || DEFAULT_PROVIDER_MODELS[defaultProvider] || DEFAULT_PROVIDER_MODELS.openai;
+
   const config = {
     agentId,
-    provider: 'openai' as const,
+    provider: defaultProvider,
     ...options
   };
 
   // If model config is not provided in options, use default
   if (!config.provider || !config.model) {
-    config.provider = 'openai';
-    config.model = 'gpt-4.1-mini-2025-04-14';
+    config.provider = config.provider || defaultProvider;
+    config.model = config.model || DEFAULT_PROVIDER_MODELS[config.provider] || defaultModel;
   }
 
   console.log(JSON.stringify(config));
@@ -32,7 +41,7 @@ export function createAIExecutor(agentId: string, options?: Partial<AIExecutorOp
   switch (config.provider) {
     case 'gemini':
       if (!config.model) {
-        config.model = 'gemini-2.5-flash-lite';
+        config.model = DEFAULT_PROVIDER_MODELS.gemini;
       }
       config.customConfig = {
         apiKey: process.env.GEMINI_API_KEY,
@@ -41,7 +50,7 @@ export function createAIExecutor(agentId: string, options?: Partial<AIExecutorOp
       return new GeminiExecutor(config);
     case 'openai':
       if (!config.model) {
-        config.model = 'gpt-4.1-mini';
+        config.model = DEFAULT_PROVIDER_MODELS.openai;
       }
       config.customConfig = {
         apiKey: process.env.OPENAI_API_KEY,

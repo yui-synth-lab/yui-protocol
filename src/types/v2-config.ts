@@ -62,7 +62,7 @@ export interface V2Settings {
   costOptimization?: CostOptimizationConfig;
 }
 
-// デフォルト設定
+// デフォルト設定（config/v2-settings.json と単一基準で一致させる）
 export const DEFAULT_V2_SETTINGS: V2Settings = {
   memory: {
     maxRecentMessages: 5,
@@ -71,17 +71,21 @@ export const DEFAULT_V2_SETTINGS: V2Settings = {
     personalityAware: true
   },
   consensus: {
-    convergenceThreshold: 7.5,
+    convergenceThreshold: 7.0,
     maxRounds: 20,
-    minSatisfactionLevel: 6
+    minSatisfactionLevel: 6.5,
+    minRoundsForConvergence: 3,
+    highSatisfactionThreshold: 8.0,
+    minRoundsForSatisfactionConvergence: 2,
+    maxLlmCallsPerSession: 60
   },
   facilitator: {
     actionPriority: {
-      deep_dive: 8,
-      clarification: 7,
-      perspective_shift: 6,
-      summarize: 5,
-      conclude: 9
+      deep_dive: 4,
+      perspective_shift: 9,
+      clarification: 8,
+      summarize: 7,
+      conclude: 6
     },
     interventionCooldown: 2
   }

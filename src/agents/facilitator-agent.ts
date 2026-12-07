@@ -114,7 +114,7 @@ No explanation needed - just the JSON array.`;
   private async initializeAIExecutor() {
     // Load model config from environment variables
     const provider = (process.env.AGENT_FACILITATOR_001_PROVIDER as 'openai' | 'anthropic' | 'gemini' | 'ollama') || 'openai';
-    const model = process.env.AGENT_FACILITATOR_001_MODEL || 'gpt-4o';
+    const model = process.env.AGENT_FACILITATOR_001_MODEL || 'gpt-5.4-mini';
 
     this.aiExecutor = await createAIExecutor('facilitator-001', {
       provider,
