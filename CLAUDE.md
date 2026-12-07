@@ -66,7 +66,7 @@ Key REST endpoints:
 
 ### RAG System
 
-[src/kernel/rag/](src/kernel/rag/) — LanceDB-backed vector store (`vectordb` package). Documents are embedded and retrieved to provide historical context during dialogue. Configured via `config/rag-config.json`. Agents with `memoryScope: 'cross-session'` can access RAG-retrieved context.
+[src/kernel/rag/](src/kernel/rag/) — LanceDB-backed vector store (`@lancedb/lancedb` package). Documents are embedded and retrieved to provide historical context during dialogue. Configured via `config/rag-config.json`. Agents with `memoryScope: 'cross-session'` can access RAG-retrieved context.
 
 ### Configuration
 

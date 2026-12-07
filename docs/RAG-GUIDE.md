@@ -29,7 +29,7 @@ npm install
 ```
 
 必要なパッケージ:
-- `vectordb` - LanceDB vector store
+- `@lancedb/lancedb` - LanceDB vector store
 - `openai` - OpenAI embeddings
 
 ### 2. 環境変数の設定
