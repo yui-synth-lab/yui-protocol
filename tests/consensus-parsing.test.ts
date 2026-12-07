@@ -57,7 +57,7 @@ Reasoning: Clean conclusion ready`;
       expect(result.hasAdditionalPoints).toBe(false);
     });
 
-    test('should handle invalid satisfaction levels gracefully', () => {
+    test('should reject out-of-range satisfaction levels as fallback', () => {
       const response = `Satisfaction: 15
 Meaningful insights: yes
 Ready to conclude: yes
@@ -66,7 +66,10 @@ Reasoning: High satisfaction`;
 
       const result = (router as any).parseConsensusResponse(response, 'test-agent');
 
-      expect(result.satisfactionLevel).toBe(10); // Clamped to max
+      expect(result.satisfactionLevel).toBe(5);
+      expect(result.readyToMove).toBe(false);
+      expect(result.parseStatus).toBe('fallback');
+      expect(result.isFallback).toBe(true);
     });
 
     test('should default to safe values when parsing fails', () => {

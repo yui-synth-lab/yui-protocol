@@ -181,7 +181,8 @@ export class DynamicDialogueRouter {
         const consensusMessage = createConsensusMessage(
           session.consensusHistory![session.consensusHistory!.length - 1],
           sessionId,
-          agentList.map(a => a.getAgent())
+          agentList.map(a => a.getAgent()),
+          language
         );
         messages.push(consensusMessage);
 
@@ -779,7 +780,9 @@ ${actionLines}
         questions: c.questionsForOthers,
         readyToMove: c.readyToMove,
         reasoning: c.reasoning,
-        timestamp: new Date()
+        timestamp: new Date(),
+        ...(c.parseStatus !== undefined ? { parseStatus: c.parseStatus } : {}),
+        ...(c.isFallback !== undefined ? { isFallback: c.isFallback } : {})
       }));
 
       const snapshot: SessionConsensusSnapshot = {

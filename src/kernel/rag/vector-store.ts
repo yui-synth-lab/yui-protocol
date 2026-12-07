@@ -39,32 +39,114 @@ export class VectorStore {
       this.db = await connect(this.config.storePath);
       console.log(`[VectorStore] Connected to LanceDB at ${this.config.storePath}`);
 
-      // Create or open table
-      try {
+      // Only create if absent. A migration failure must never be mistaken for
+      // an absent table, and concurrent creators must not replace existing data.
+      if ((await this.db.tableNames()).includes('yui_knowledge')) {
         this.table = await this.db.openTable('yui_knowledge');
         console.log('[VectorStore] Opened existing table: yui_knowledge');
-      } catch (error) {
-        // Table doesn't exist, create it
+      } else {
         console.log('[VectorStore] Creating new table: yui_knowledge');
         this.table = await this.db.createTable('yui_knowledge', [
           {
             id: 'init',
             vector: new Array(this.config.embeddingDimension).fill(0),
             text: 'Initialization document',
+            sourceType: 'custom',
+            agentId: '',
+            sessionId: '',
+            createdAtMs: 0,
             metadata: JSON.stringify({
               source: 'system',
               sourceType: 'custom',
               createdAt: new Date().toISOString()
             })
           }
-        ]);
+        ], { mode: 'exist_ok' });
       }
+
+      await this.migrateLegacyTableIfNeeded();
 
       this.initialized = true;
       console.log('[VectorStore] Initialization complete');
     } catch (error) {
       console.error('[VectorStore] Initialization failed:', error);
       throw new Error(`Failed to initialize vector store: ${error}`);
+    }
+  }
+
+  /**
+   * Add nullable metadata columns transactionally without replacing existing
+   * rows. Backfill only those columns; concurrent appends are never discarded.
+   */
+  private async migrateLegacyTableIfNeeded(): Promise<void> {
+    if (!this.table) return;
+    const columns = [
+      { name: 'sourceType', valueSql: 'CAST(NULL AS STRING)' },
+      { name: 'agentId', valueSql: 'CAST(NULL AS STRING)' },
+      { name: 'sessionId', valueSql: 'CAST(NULL AS STRING)' },
+      { name: 'createdAtMs', valueSql: 'CAST(NULL AS DOUBLE)' }
+    ];
+    await this.table.checkoutLatest();
+    const fields = new Set((await this.table.schema()).fields.map(f => f.name));
+    const missing = columns.filter(col => !fields.has(col.name));
+    if (missing.length > 0) {
+      console.log(`[VectorStore] Adding legacy metadata columns: ${missing.map(c => c.name).join(', ')}`);
+      try {
+        await this.table.addColumns(missing);
+      } catch (error) {
+        // A concurrent initializer may have added them. Only suppress that
+        // specific resolved state; otherwise fail without replacing anything.
+        await this.table.checkoutLatest();
+        const current = new Set((await this.table.schema()).fields.map(f => f.name));
+        if (columns.some(c => !current.has(c.name))) throw error;
+      }
+    }
+    await this.backfillPendingMetadata();
+  }
+
+  /** Resume interrupted migrations and handle rows appended by legacy writers. */
+  private async backfillPendingMetadata(): Promise<void> {
+    if (!this.table) return;
+    const table = this.table;
+    const pending = '"sourceType" IS NULL OR "agentId" IS NULL OR "sessionId" IS NULL OR "createdAtMs" IS NULL';
+    await table.checkoutLatest();
+    for (;;) {
+      // Only transfer the columns needed for backfill, in bounded batches.
+      const rows = await table.query().where(pending).select(['id', 'metadata']).limit(256).toArray();
+      if (rows.length === 0) return;
+      const unique = new Map<string, { id: string; metadata: string; sourceType: string; agentId: string; sessionId: string; createdAtMs: number }>();
+      for (const row of rows) {
+        if (typeof row.id !== 'string' || typeof row.metadata !== 'string') {
+          throw new Error('Invalid legacy RAG row identity or metadata');
+        }
+        const metadata = JSON.parse(row.metadata);
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+          throw new Error(`Invalid legacy RAG metadata for ${row.id}`);
+        }
+        const createdMs = metadata.createdAt ? new Date(metadata.createdAt).getTime() : 0;
+        unique.set(JSON.stringify([row.id, row.metadata]), {
+          id: row.id,
+          metadata: row.metadata,
+          sourceType: String(metadata.sourceType || 'custom'),
+          agentId: String(metadata.agentId || ''),
+          sessionId: String(metadata.sessionId || ''),
+          createdAtMs: Number.isFinite(createdMs) ? createdMs : 0
+        });
+      }
+      // Match identity AND the exact original metadata, and update only the
+      // supplied columns. No insert/delete clause: concurrent changes survive.
+      const result = await table.mergeInsert(['id', 'metadata'])
+        .whenMatchedUpdateAll()
+        .execute([...unique.values()]);
+      await table.checkoutLatest();
+      if (result.numUpdatedRows === 0) {
+        // A concurrent deletion or edit can invalidate the entire batch.
+        // Fail explicitly instead of looping forever or losing data.
+        if (await table.countRows(pending) > 0) {
+          throw new Error('Concurrent legacy metadata updates prevented backfill; retry the operation');
+        }
+        return;
+      }
     }
   }
 
@@ -86,6 +168,10 @@ export class VectorStore {
         id: chunk.id,
         vector: chunk.embedding || new Array(this.config.embeddingDimension).fill(0),
         text: chunk.content,
+        sourceType: chunk.metadata.sourceType || 'custom',
+        agentId: chunk.metadata.agentId || '',
+        sessionId: chunk.metadata.sessionId || '',
+        createdAtMs: chunk.metadata.createdAt.getTime(),
         metadata: JSON.stringify({
           ...chunk.metadata,
           chunkIndex: chunk.chunkIndex,
@@ -101,6 +187,32 @@ export class VectorStore {
       console.error('[VectorStore] Failed to add chunks:', error);
       throw new Error(`Failed to add chunks: ${error}`);
     }
+  }
+
+  /**
+   * Build SQL WHERE clause for DB-side prefiltering on indexed metadata columns
+   */
+  private buildWhereClause(filters?: RAGQuery['filters']): string | undefined {
+    const clauses: string[] = ["id != 'init'"];
+    const esc = (val: string) => val.replace(/'/g, "''");
+
+    if (filters?.sourceType && filters.sourceType.length > 0) {
+      const list = filters.sourceType.map(s => `'${esc(s)}'`).join(', ');
+      clauses.push(`"sourceType" IN (${list})`);
+    }
+    if (filters?.agentId) {
+      clauses.push(`"agentId" = '${esc(filters.agentId)}'`);
+    }
+    if (filters?.sessionId) {
+      clauses.push(`"sessionId" = '${esc(filters.sessionId)}'`);
+    }
+    if (filters?.dateRange) {
+      clauses.push(
+        `"createdAtMs" >= ${filters.dateRange.start.getTime()} AND "createdAtMs" <= ${filters.dateRange.end.getTime()}`
+      );
+    }
+
+    return clauses.join(' AND ');
   }
 
   /**
@@ -125,78 +237,83 @@ export class VectorStore {
           options.filters.dateRange
         )
       );
-      const fetchLimit = hasFilters ? Math.max(topK * 4, 20) : topK + 1;
       const distanceType: 'cosine' | 'dot' | 'l2' = this.config.distanceMetric === 'euclidean'
         ? 'l2'
         : (this.config.distanceMetric ?? 'cosine');
 
-      // Perform vector search using @lancedb/lancedb API
-      const results = await this.table
-        .vectorSearch(queryVector)
-        .distanceType(distanceType)
-        .limit(fetchLimit)
-        .toArray();
+      const filterRows = (rawResults: any[]): RetrievalResult[] => {
+        const matched: RetrievalResult[] = [];
+        for (const result of rawResults) {
+          if (result.id === 'init') continue;
 
-      // Convert to RetrievalResult format, apply metadata & minScore filters
-      const retrievalResults: RetrievalResult[] = [];
-      for (const result of results as any[]) {
-        if (result.id === 'init') continue;
+          const metadata = typeof result.metadata === 'string'
+            ? JSON.parse(result.metadata)
+            : (result.metadata || {});
 
-        const metadata = typeof result.metadata === 'string'
-          ? JSON.parse(result.metadata)
-          : (result.metadata || {});
-
-        if (options.filters) {
-          if (
-            options.filters.sourceType &&
-            options.filters.sourceType.length > 0 &&
-            !options.filters.sourceType.includes(metadata.sourceType)
-          ) {
-            continue;
-          }
-          if (options.filters.agentId && metadata.agentId !== options.filters.agentId) {
-            continue;
-          }
-          if (options.filters.sessionId && metadata.sessionId !== options.filters.sessionId) {
-            continue;
-          }
-          if (options.filters.dateRange) {
-            const created = new Date(metadata.createdAt).getTime();
+          if (options.filters) {
             if (
-              created < options.filters.dateRange.start.getTime() ||
-              created > options.filters.dateRange.end.getTime()
+              options.filters.sourceType &&
+              options.filters.sourceType.length > 0 &&
+              !options.filters.sourceType.includes(metadata.sourceType)
             ) {
               continue;
             }
+            if (options.filters.agentId && metadata.agentId !== options.filters.agentId) {
+              continue;
+            }
+            if (options.filters.sessionId && metadata.sessionId !== options.filters.sessionId) {
+              continue;
+            }
+            if (options.filters.dateRange) {
+              const created = new Date(metadata.createdAt).getTime();
+              if (
+                created < options.filters.dateRange.start.getTime() ||
+                created > options.filters.dateRange.end.getTime()
+              ) {
+                continue;
+              }
+            }
+          }
+
+          const score = this.convertDistanceToScore(Number(result._distance ?? 0));
+          if (options.minScore !== undefined && score < options.minScore) {
+            continue;
+          }
+
+          matched.push({
+            chunk: {
+              id: result.id,
+              content: result.text,
+              metadata: {
+                ...metadata,
+                createdAt: new Date(metadata.createdAt),
+                updatedAt: metadata.updatedAt ? new Date(metadata.updatedAt) : undefined
+              },
+              chunkIndex: metadata.chunkIndex,
+              totalChunks: metadata.totalChunks,
+              embedding: result.vector ? Array.from(result.vector) : undefined
+            },
+            score,
+            relevance: score
+          });
+
+          if (matched.length >= topK) {
+            break;
           }
         }
+        return matched;
+      };
 
-        const score = this.convertDistanceToScore(Number(result._distance ?? 0));
-        if (options.minScore !== undefined && score < options.minScore) {
-          continue;
-        }
+      // A legacy writer may have appended rows since initialization. Resume
+      // any pending metadata before filtering, retaining full recall.
+      if (hasFilters) await this.backfillPendingMetadata();
+      const whereClause = this.buildWhereClause(options.filters);
+      const query = this.table.vectorSearch(queryVector).distanceType(distanceType);
+      if (whereClause) query.where(whereClause);
+      // Errors are explicit rather than silently limiting a legacy search window.
+      const rawResults = await query.limit(topK).toArray();
 
-        retrievalResults.push({
-          chunk: {
-            id: result.id,
-            content: result.text,
-            metadata: {
-              ...metadata,
-              createdAt: new Date(metadata.createdAt),
-              updatedAt: metadata.updatedAt ? new Date(metadata.updatedAt) : undefined
-            },
-            chunkIndex: metadata.chunkIndex,
-            totalChunks: metadata.totalChunks,
-            embedding: result.vector ? Array.from(result.vector) : undefined
-          },
-          score,
-          relevance: score
-        });
-
-        if (retrievalResults.length >= topK) {
-          break;
-        }
-      }
+      const retrievalResults = filterRows(rawResults);
 
       console.log(`[VectorStore] Found ${retrievalResults.length} results for query`);
       return retrievalResults;

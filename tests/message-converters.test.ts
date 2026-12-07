@@ -13,6 +13,8 @@ interface AgentConsensusData {
   readyToMove: boolean;
   reasoning: string;
   timestamp: Date;
+  parseStatus?: import('../src/types/consensus.js').ConsensusParseStatus;
+  isFallback?: boolean;
 }
 
 interface SessionConsensusSnapshot {
@@ -85,6 +87,7 @@ describe('Message Converters', () => {
         questions: [],
         readyToMove: true,
         reasoning: 'Good progress made',
+        parseStatus: 'parsed', isFallback: false,
         timestamp: new Date('2025-01-01T00:00:00.000Z')
       },
       {
@@ -95,6 +98,7 @@ describe('Message Converters', () => {
         questions: ['What about edge cases?'],
         readyToMove: false,
         reasoning: 'Need more discussion',
+        parseStatus: 'parsed', isFallback: false,
         timestamp: new Date('2025-01-01T00:00:00.000Z')
       }
     ]
@@ -246,6 +250,26 @@ describe('Message Converters', () => {
 
       const englishMessage = createConsensusMessage(lowConsensusSnapshot, 'test-session', mockAgents, 'en');
       expect(englishMessage.content).toContain('Consensus Building');
+    });
+
+    it('uses the same quorum for English and Japanese and excludes unknown history', () => {
+      const snapshot = {
+        ...mockConsensusSnapshot,
+        overallConsensus: 9.0,
+        agentConsensus: [
+          mockConsensusSnapshot.agentConsensus[0],
+          { ...mockConsensusSnapshot.agentConsensus[1], parseStatus: undefined, isFallback: undefined }
+        ]
+      };
+      const ja = createConsensusMessage(snapshot, 'test-session', mockAgents, 'ja').content;
+      const en = createConsensusMessage(snapshot, 'test-session', mockAgents, 'en').content;
+      expect(ja).toContain('有効票: 1/2');
+      expect(ja).toContain('由来不明: 1');
+      expect(ja).toContain('通常収束できません');
+      expect(en).toContain('Valid votes: 1/2');
+      expect(en).toContain('Unknown provenance: 1');
+      expect(en).toContain('Normal convergence blocked');
+      expect(en).not.toContain('High Consensus Achieved');
     });
 
     it('should include agent reasoning and questions', () => {

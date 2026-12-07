@@ -1,6 +1,6 @@
-import type { Message } from './index.js';
+import type { Message, AgentConsensusData } from './index.js';
 
-export type ConsensusParseStatus = 'parsed' | 'recovered' | 'fallback' | 'error';
+export type ConsensusParseStatus = 'parsed' | 'recovered' | 'estimated' | 'fallback' | 'error';
 
 export interface ConsensusIndicator {
   agentId: string;
@@ -11,6 +11,46 @@ export interface ConsensusIndicator {
   reasoning: string;             // 納得度の理由
   parseStatus?: ConsensusParseStatus;
   isFallback?: boolean;
+}
+
+/** Explicit provenance for persisted history. */
+export type VoteProvenance = 'valid' | 'estimated' | 'invalid' | 'unknown';
+export function classifyVote(vote: Pick<ConsensusIndicator, 'parseStatus' | 'isFallback'>): VoteProvenance {
+  if (vote.parseStatus === 'estimated') return 'estimated';
+  if (vote.isFallback || vote.parseStatus === 'fallback' || vote.parseStatus === 'error') return 'invalid';
+  if (vote.parseStatus === 'parsed' || vote.parseStatus === 'recovered' || vote.isFallback === false) return 'valid';
+  return 'unknown';
+}
+
+/** Compatibility for callers of the live indicator API; persisted histories must use classifyVote. */
+export function isUsableLiveVote(vote: ConsensusIndicator): boolean {
+  const provenance = classifyVote(vote);
+  return provenance === 'valid' || provenance === 'unknown';
+}
+
+export function wantsToContinue(vote: Pick<ConsensusIndicator, 'readyToMove' | 'hasAdditionalPoints'>): boolean {
+  return !vote.readyToMove || vote.hasAdditionalPoints;
+}
+
+export function strictMajority(participants: number): number {
+  return Math.floor(participants / 2) + 1;
+}
+
+export function summarizeHistoryVotes(votes: AgentConsensusData[]) {
+  const valid = votes.filter(v => classifyVote(v) === 'valid');
+  const threshold = strictMajority(votes.length);
+  const continuing = valid.filter(v => wantsToContinue({ readyToMove: v.readyToMove, hasAdditionalPoints: v.additionalPoints })).length;
+  return {
+    valid,
+    threshold,
+    continuing,
+    ready: valid.length - continuing,
+    additional: valid.filter(v => v.additionalPoints).length,
+    estimated: votes.filter(v => classifyVote(v) === 'estimated').length,
+    invalid: votes.filter(v => classifyVote(v) === 'invalid').length,
+    unknown: votes.filter(v => classifyVote(v) === 'unknown').length,
+    canConvergeNormally: valid.length >= threshold && continuing < threshold
+  };
 }
 
 export interface DialogueState {

@@ -3,7 +3,7 @@
 // 実際のエージェント呼び出しは ConsensusAsker コールバックで注入される
 // （ルーター上の askForConsensus をテストがスタブできるようにするため）。
 import { createLogger } from '../../utils/logger.js';
-import type { ConsensusIndicator } from '../../types/consensus.js';
+import { type ConsensusIndicator, isUsableLiveVote, wantsToContinue, strictMajority } from '../../types/consensus.js';
 import type { DialogueAgent } from '../../dialogue/contracts.js';
 import type { Language, Message } from '../../types/index.js';
 import { getRoundGuidanceText, v2PromptTemplates } from '../../templates/v2-prompts.js';
@@ -37,7 +37,7 @@ export class ConsensusCollector {
     // エージェントの順番をランダムにシャッフル
     const shuffledAgents = [...agents].sort(() => Math.random() - 0.5);
     const totalAgents = shuffledAgents.length;
-    const majorityThreshold = Math.ceil(totalAgents / 2); // 過半数
+    const majorityThreshold = strictMajority(totalAgents); // 真の過半数
 
     log.info(`Starting optimized consensus gathering - checking up to ${totalAgents} agents, early exit at ${majorityThreshold} continuing votes`);
 
@@ -50,6 +50,12 @@ export class ConsensusCollector {
       // 重複実行チェック
       if (this.activeChecks.has(agentKey)) {
         log.warn(`Skipping duplicate consensus check for ${agent.getAgent().name}`);
+        consensusData.push({
+          agentId: agent.getAgent().id, satisfactionLevel: 5, hasAdditionalPoints: false,
+          questionsForOthers: [], readyToMove: false, reasoning: 'Duplicate consensus check skipped',
+          parseStatus: 'error', isFallback: true
+        });
+        checkedAgents++;
         continue;
       }
 
@@ -61,12 +67,15 @@ export class ConsensusCollector {
         consensusData.push(consensus);
         checkedAgents++;
 
-        // 継続したいエージェントをカウント (readyToMove が false または hasAdditionalPoints が true)
-        if (!consensus.readyToMove || consensus.hasAdditionalPoints) {
+        // 継続したい有効票のみをカウント（無効票・フォールバック票は早期終了の継続票に含めない）
+        const isValidVote = isUsableLiveVote(consensus);
+        if (isValidVote && wantsToContinue(consensus)) {
           continuingVotes++;
           log.info(`${agent.getAgent().name} wants to continue (ready:${consensus.readyToMove}, critical:${consensus.hasAdditionalPoints}) (${continuingVotes}/${checkedAgents})`);
-        } else {
+        } else if (isValidVote) {
           log.info(`${agent.getAgent().name} ready to conclude (ready:${consensus.readyToMove}, critical:${consensus.hasAdditionalPoints}) (${continuingVotes}/${checkedAgents})`);
+        } else {
+          log.warn(`${agent.getAgent().name} returned invalid/fallback consensus vote (status:${consensus.parseStatus}); not counting toward early exit`);
         }
 
         // 早期終了条件: 継続票が過半数を超えた時点で次ラウンドへ
@@ -75,7 +84,7 @@ export class ConsensusCollector {
 
           // 既に回答した有効なエージェントの平均満足度を計算（エラー・フォールバックを除外）
           const actualResponses = consensusData.filter(
-            c => !c.isFallback && c.parseStatus !== 'error' && !c.reasoning?.includes('Error occurred')
+            c => isUsableLiveVote(c) && !c.reasoning?.includes('Error occurred')
           );
           const avgSatisfaction = actualResponses.length > 0
             ? actualResponses.reduce((sum, c) => sum + c.satisfactionLevel, 0) / actualResponses.length
@@ -96,7 +105,9 @@ export class ConsensusCollector {
               hasAdditionalPoints: avgHasAdditionalPoints > 0.5, // 過半数が追加ポイントありなら true
               questionsForOthers: [],
               readyToMove: false, // 継続を仮定（過半数が継続票のため）
-              reasoning: `Early exit - estimated based on ${actualResponses.length} actual responses (avg satisfaction: ${avgSatisfaction.toFixed(1)})`
+              reasoning: `Early exit - estimated based on ${actualResponses.length} actual responses (avg satisfaction: ${avgSatisfaction.toFixed(1)})`,
+              parseStatus: 'estimated',
+              isFallback: true
             });
           }
           break;
@@ -160,49 +171,104 @@ export class ConsensusCollector {
     let reasoning = '';
 
     try {
-      // 1. Try complete JSON parsing first
-      const jsonMatch = response.match(/\[\s*\{[\s\S]*\}\s*\]|\{\s*"[\s\S]*"\s*:\s*[\s\S]*\}/);
-      if (jsonMatch) {
-        try {
-          const parsed = JSON.parse(jsonMatch[0]);
-          const json = Array.isArray(parsed) ? parsed[0] : parsed;
-          if (json && typeof json === 'object') {
-            if (json.satisfaction !== undefined && !Number.isNaN(Number(json.satisfaction))) {
-              satisfactionLevel = Math.min(10, Math.max(1, parseInt(String(json.satisfaction), 10)));
-            }
+      // Complete JSON and safe EOF recovery use exactly the same field validation.
+      // Never skip an invalid outer envelope in search of a valid inner object.
+      const startsWithTextVote = /^\s*(?:Satisfaction|Ready to conclude|Critical points remaining|Meaningful insights):/.test(response);
+      const jsonStart = startsWithTextVote ? -1 : response.search(/[\[{]/);
+      if (jsonStart >= 0) {
+        const { json, recovered } = this.parseJsonPayload(response.slice(jsonStart));
+        const parseStrictBoolean = (val: unknown): boolean | null =>
+          typeof val === 'boolean' ? val : null;
 
-            if (json.readyToConclude !== undefined) readyToMove = Boolean(json.readyToConclude);
-            else if (json.readyToMove !== undefined) readyToMove = Boolean(json.readyToMove);
-
-            if (json.additionalPoints !== undefined) hasAdditionalPoints = Boolean(json.additionalPoints);
-            else if (json.anotherRoundValuable !== undefined) hasAdditionalPoints = Boolean(json.anotherRoundValuable);
-            else if (json.hasAdditionalPoints !== undefined) hasAdditionalPoints = Boolean(json.hasAdditionalPoints);
-
-            if (json.questions && Array.isArray(json.questions)) questionsForOthers = json.questions;
-
-            if (json.reasoning) reasoning = String(json.reasoning);
-
-            return {
-              agentId,
-              satisfactionLevel,
-              hasAdditionalPoints,
-              questionsForOthers,
-              readyToMove,
-              reasoning,
-              parseStatus: 'parsed',
-              isFallback: false
-            };
+        const parseStrictSatisfaction = (val: unknown): number | null => {
+          let num: number;
+          if (typeof val === 'number') {
+            num = val;
+          } else if (typeof val === 'string') {
+            const trimmed = val.trim();
+            if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
+            num = Number(trimmed);
+          } else {
+            return null;
           }
-        } catch (e) {
-          log.warn(`JSON parsing failed for ${agentId}, attempting truncated JSON recovery`, e);
-        }
-      }
+          if (!Number.isFinite(num) || num < 1 || num > 10) return null;
+          return Math.round(num);
+        };
 
-      // 1.5. Truncated JSON recovery (e.g. max_tokens cut-off mid-JSON)
-      const recovered = this.recoverTruncatedJson(response, agentId);
-      if (recovered) {
-        log.warn(`Recovered consensus response from truncated JSON for ${agentId} (satisfaction=${recovered.satisfactionLevel}, ready=${recovered.readyToMove})`);
-        return recovered;
+        const resolveBooleanAliases = (values: unknown[]): { value?: boolean; invalid: boolean } => {
+          const defined = values.filter(v => v !== undefined);
+          if (defined.length === 0) return { invalid: false };
+          const parsedValues = defined.map(parseStrictBoolean);
+          if (parsedValues.some(v => v === null)) return { invalid: true };
+          const first = parsedValues[0] as boolean;
+          if (parsedValues.some(v => v !== first)) return { invalid: true };
+          return { value: first, invalid: false };
+        };
+
+        let hasInvalidField = false;
+        let hasValidVoteSignal = false;
+
+        if (json.satisfaction !== undefined) {
+          const parsedSatisfaction = parseStrictSatisfaction(json.satisfaction);
+          if (parsedSatisfaction === null) {
+            hasInvalidField = true;
+          } else {
+            satisfactionLevel = parsedSatisfaction;
+            hasValidVoteSignal = true;
+          }
+        }
+
+        const readyResult = resolveBooleanAliases([json.readyToConclude, json.readyToMove]);
+        if (readyResult.invalid) {
+          hasInvalidField = true;
+        } else if (readyResult.value !== undefined) {
+          readyToMove = readyResult.value;
+          hasValidVoteSignal = true;
+        }
+
+        const additionalResult = resolveBooleanAliases([
+          json.additionalPoints,
+          json.anotherRoundValuable,
+          json.hasAdditionalPoints
+        ]);
+        if (additionalResult.invalid) {
+          hasInvalidField = true;
+        } else if (additionalResult.value !== undefined) {
+          hasAdditionalPoints = additionalResult.value;
+        }
+
+        if (json.questions && Array.isArray(json.questions)) {
+          questionsForOthers = json.questions.map((q: unknown) => String(q));
+        }
+
+        if (json.reasoning) reasoning = String(json.reasoning);
+
+        if (hasInvalidField || !hasValidVoteSignal || (recovered && (json.satisfaction === undefined || readyResult.value === undefined))) {
+          log.warn(
+            `Invalid consensus JSON payload for ${agentId} (hasInvalidField=${hasInvalidField}, hasValidVoteSignal=${hasValidVoteSignal}), marking as fallback`
+          );
+          return {
+            agentId,
+            satisfactionLevel: 5,
+            hasAdditionalPoints: false,
+            questionsForOthers: [],
+            readyToMove: false,
+            reasoning: reasoning || 'Invalid consensus JSON fields; treated as fallback',
+            parseStatus: 'fallback',
+            isFallback: true
+          };
+        }
+
+        return {
+          agentId,
+          satisfactionLevel,
+          hasAdditionalPoints,
+          questionsForOthers,
+          readyToMove,
+          reasoning,
+          parseStatus: recovered ? 'recovered' : 'parsed',
+          isFallback: false
+        };
       }
 
       // 2. Fallback to Text Parsing
@@ -210,15 +276,37 @@ export class ConsensusCollector {
       let capturingReasoning = false;
       const reasoningLines: string[] = [];
       let matchedStructuredField = false;
+      let textHasInvalidField = false;
+      const seenTextFields = new Set<string>();
+
+      const parseTextYesNo = (rawValue: string): boolean | null => {
+        const cleaned = rawValue.trim().toLowerCase();
+        if (/^(yes|true)\b/.test(cleaned)) return true;
+        if (/^(no|false)\b/.test(cleaned)) return false;
+        return null;
+      };
 
       for (let i = 0; i < lines.length; i++) {
         const trimmed = lines[i].trim();
+        const field = trimmed.match(/^(Satisfaction|Ready to conclude|Critical points remaining):/)?.[1];
+        if (field) {
+          if (seenTextFields.has(field)) textHasInvalidField = true;
+          seenTextFields.add(field);
+        }
 
         if (trimmed.startsWith('Satisfaction:')) {
-          const match = trimmed.match(/(\d+)/);
+          const rawSat = trimmed.slice('Satisfaction:'.length).trim();
+          const match = rawSat.match(/^(-?\d+(?:\.\d+)?)(?:\s*\/\s*10)?$/);
           if (match) {
-            satisfactionLevel = Math.min(10, Math.max(1, parseInt(match[1], 10)));
-            matchedStructuredField = true;
+            const num = Number(match[1]);
+            if (Number.isFinite(num) && num >= 1 && num <= 10) {
+              satisfactionLevel = Math.round(num);
+              matchedStructuredField = true;
+            } else {
+              textHasInvalidField = true;
+            }
+          } else {
+            textHasInvalidField = true;
           }
           capturingReasoning = false;
         } else if (trimmed.startsWith('Meaningful insights:')) {
@@ -227,17 +315,25 @@ export class ConsensusCollector {
           // hasAdditionalPointsは別途Critical pointsで判定する
           capturingReasoning = false;
         } else if (trimmed.startsWith('Ready to conclude:')) {
-          readyToMove = trimmed.toLowerCase().includes('yes');
-          matchedStructuredField = true;
+          const parsedReady = parseTextYesNo(trimmed.slice('Ready to conclude:'.length));
+          if (parsedReady === null) {
+            textHasInvalidField = true;
+          } else {
+            readyToMove = parsedReady;
+            matchedStructuredField = true;
+          }
           capturingReasoning = false;
         } else if (trimmed.startsWith('Critical points remaining:')) {
-          // 重要な未討論ポイントがある場合、継続が必要
-          const hasCriticalPoints = trimmed.toLowerCase().includes('yes');
-          if (hasCriticalPoints) {
-            readyToMove = false; // 重要ポイントがあれば継続
-            hasAdditionalPoints = true;
+          const parsedCritical = parseTextYesNo(trimmed.slice('Critical points remaining:'.length));
+          if (parsedCritical === null) {
+            textHasInvalidField = true;
+          } else {
+            if (parsedCritical) {
+              readyToMove = false; // 重要ポイントがあれば継続
+              hasAdditionalPoints = true;
+            }
+            matchedStructuredField = true;
           }
-          matchedStructuredField = true;
           capturingReasoning = false;
         } else if (trimmed.startsWith('Reasoning:')) {
           // Reasoning の開始
@@ -266,7 +362,8 @@ export class ConsensusCollector {
         reasoning = textReasoning;
       }
 
-      if (matchedStructuredField) {
+      if (matchedStructuredField && !textHasInvalidField) {
+        if (hasAdditionalPoints) readyToMove = false;
         // 満足度ベースの自動判定ロジック強化
         if (satisfactionLevel >= 7 && hasAdditionalPoints && !readyToMove) {
           log.info(`${agentId}: High satisfaction (${satisfactionLevel}) detected, considering readiness adjustment`);
@@ -291,10 +388,10 @@ export class ConsensusCollector {
 
     return {
       agentId,
-      satisfactionLevel,
-      hasAdditionalPoints,
-      questionsForOthers,
-      readyToMove,
+      satisfactionLevel: 5,
+      hasAdditionalPoints: false,
+      questionsForOthers: [],
+      readyToMove: false,
       reasoning,
       parseStatus: 'fallback',
       isFallback: true
@@ -302,58 +399,80 @@ export class ConsensusCollector {
   }
 
   /**
-   * 途中で切れた JSON（max_tokens 打ち切り等）から主要フィールドを正規表現で救出する。
-   * satisfaction または readyToConclude/readyToMove のいずれかが取得できた場合のみ回復成功とみなす。
+   * Recover only a valid JSON prefix at EOF: missing closing delimiters, or an
+   * interrupted final reasoning string. Never fabricate or repair vote values.
    */
-  private recoverTruncatedJson(response: string, agentId: string): ConsensusIndicator | null {
-    // JSON オブジェクトの開始がない場合は対象外
-    if (!response.includes('{')) {
-      return null;
-    }
-
-    const satMatch = response.match(/"satisfaction"\s*:\s*(\d+(?:\.\d+)?)/);
-    const readyMatch = response.match(/"(?:readyToConclude|readyToMove)"\s*:\s*(true|false)/i);
-    const addMatch = response.match(/"(?:additionalPoints|anotherRoundValuable|hasAdditionalPoints)"\s*:\s*(true|false)/i);
-    const reasonMatch = response.match(/"reasoning"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
-    const questionsMatch = response.match(/"questions"\s*:\s*\[([^\]]*)/);
-
-    if (!satMatch && !readyMatch) {
-      return null;
-    }
-
-    const satisfactionLevel = satMatch
-      ? Math.min(10, Math.max(1, parseInt(satMatch[1], 10)))
-      : 5;
-    const readyToMove = readyMatch ? readyMatch[1].toLowerCase() === 'true' : false;
-    const hasAdditionalPoints = addMatch ? addMatch[1].toLowerCase() === 'true' : false;
-
-    let reasoning = '';
-    if (reasonMatch) {
-      reasoning = reasonMatch[1]
-        .replace(/\\n/g, '\n')
-        .replace(/\\"/g, '"')
-        .replace(/\\\\/g, '\\')
-        .trim();
-    }
-
-    const questionsForOthers: string[] = [];
-    if (questionsMatch) {
-      const itemRegex = /"((?:[^"\\]|\\.)+)"/g;
-      let m: RegExpExecArray | null;
-      while ((m = itemRegex.exec(questionsMatch[1])) !== null) {
-        questionsForOthers.push(m[1].replace(/\\"/g, '"').trim());
+  private parseJsonPayload(raw: string): { json: Record<string, unknown>; recovered: boolean } {
+    const input = raw.trimEnd();
+    const closers: string[] = [];
+    let inString = false;
+    let escaped = false;
+    let stringStart = -1;
+    let rootEnd = -1;
+    for (let i = 0; i < input.length; i++) {
+      const c = input[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (c === '\\') escaped = true;
+        else if (c === '"') inString = false;
+        continue;
+      }
+      if (c === '"') {
+        inString = true;
+        stringStart = i;
+      } else if (c === '{' || c === '[') {
+        closers.push(c === '{' ? '}' : ']');
+      } else if (c === '}' || c === ']') {
+        if (closers.pop() !== c) throw new Error('Mismatched JSON delimiter');
+        if (closers.length === 0) {
+          rootEnd = i + 1;
+          break;
+        }
       }
     }
 
-    return {
-      agentId,
-      satisfactionLevel,
-      hasAdditionalPoints,
-      questionsForOthers,
-      readyToMove,
-      reasoning,
-      parseStatus: 'recovered',
-      isFallback: false
-    };
+    const recovered = rootEnd === -1;
+    let candidate: string;
+    if (!recovered) {
+      if (!/^\s*(?:```)?\s*$/.test(input.slice(rootEnd))) {
+        throw new Error('Unexpected content after consensus JSON');
+      }
+      candidate = input.slice(0, rootEnd);
+    } else {
+      if (escaped || closers.length === 0) throw new Error('Unsafe JSON truncation');
+      const objectDepth = input[0] === '[' ? 2 : 1;
+      const onlyArrayCloser = input[0] === '[' && closers.length === 1 && closers[0] === ']' && !inString;
+      if (!onlyArrayCloser && (closers.length !== objectDepth || closers[closers.length - 1] !== '}')) {
+        throw new Error('Only a top-level consensus object can be recovered');
+      }
+      if (inString && !/"reasoning"\s*:\s*$/.test(input.slice(0, stringStart))) {
+        throw new Error('Incomplete vote field');
+      }
+      candidate = input + (inString ? '"' : '') + [...closers].reverse().join('');
+    }
+
+    // JSON.parse validates syntax, but silently accepts duplicate keys. Check
+    // decoded keys in all objects, including escaped aliases, before using data.
+    const parsed: unknown = JSON.parse(candidate);
+    const objectKeys: (Set<string> | null)[] = [];
+    const tokens = /"(?:\\.|[^"\\])*"|[{}\[\]:,]/g;
+    for (const match of candidate.matchAll(tokens)) {
+      const token = match[0];
+      if (token === '{') objectKeys.push(new Set());
+      else if (token === '[') objectKeys.push(null);
+      else if (token === '}' || token === ']') objectKeys.pop();
+      else if (token.startsWith('"') && /^\s*:/.test(candidate.slice(match.index! + token.length))) {
+        const keys = objectKeys[objectKeys.length - 1];
+        const key: string = JSON.parse(token);
+        if (!keys || keys.has(key)) throw new Error('Duplicate consensus JSON key');
+        keys.add(key);
+      }
+    }
+
+    const value = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('Expected a single consensus object');
+    }
+    return { json: value as Record<string, unknown>, recovered };
   }
 }
