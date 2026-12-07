@@ -1,7 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { ConsensusCollector } from '../src/orchestration/v2/consensus-collector.js';
+import { ConvergenceJudge } from '../src/dialogue/convergence-judge.js';
 import { resolveLLMExecutorConfig } from '../src/llm/factory.js';
 import { V2ConfigLoader, getV2ModelTierConfig } from '../src/config/v2-config-loader.js';
+import type { ConsensusIndicator } from '../src/types/consensus.js';
 
 describe('W-118 review regressions', () => {
   const originalEnv = { ...process.env };
@@ -11,7 +13,7 @@ describe('W-118 review regressions', () => {
     V2ConfigLoader.getInstance().reloadConfig();
   });
 
-  describe('ConsensusCollector strict JSON validation', () => {
+  describe('ConsensusCollector strict validation across JSON, truncated JSON, and text', () => {
     const collector = new ConsensusCollector();
 
     it('rejects string "false" for readyToConclude instead of coercing with Boolean()', () => {
@@ -44,6 +46,50 @@ describe('W-118 review regressions', () => {
       expect(res.readyToMove).toBe(false);
     });
 
+    it('rejects out-of-range satisfaction (999) instead of clamping to 10', () => {
+      const res = collector.parseConsensusResponse(
+        '{"satisfaction":999,"readyToConclude":true}',
+        'eiro-001'
+      );
+      expect(res.parseStatus).toBe('fallback');
+      expect(res.isFallback).toBe(true);
+      expect(res.readyToMove).toBe(false);
+    });
+
+    it('rejects contradictory readyToConclude / readyToMove aliases', () => {
+      const res = collector.parseConsensusResponse(
+        '{"satisfaction":9,"readyToConclude":true,"readyToMove":false}',
+        'eiro-001'
+      );
+      expect(res.parseStatus).toBe('fallback');
+      expect(res.isFallback).toBe(true);
+    });
+
+    it('rejects truncated JSON with invalid typed field or non-boolean prefix token', () => {
+      const resStringBool = collector.parseConsensusResponse(
+        '{"satisfaction":9,"readyToConclude":true,"additionalPoints":"true",',
+        'eiro-001'
+      );
+      expect(resStringBool.parseStatus).toBe('fallback');
+      expect(resStringBool.isFallback).toBe(true);
+
+      const resTrueish = collector.parseConsensusResponse(
+        '{"satisfaction":9,"readyToConclude":trueish',
+        'eiro-001'
+      );
+      expect(resTrueish.parseStatus).toBe('fallback');
+      expect(resTrueish.isFallback).toBe(true);
+    });
+
+    it('parses text "Ready to conclude: No, not yes" as false instead of substring matching "yes"', () => {
+      const res = collector.parseConsensusResponse(
+        'Satisfaction: 9\nReady to conclude: No, not yes',
+        'eiro-001'
+      );
+      expect(res.parseStatus).toBe('parsed');
+      expect(res.readyToMove).toBe(false);
+    });
+
     it('accepts valid strict JSON votes as parsed', () => {
       const res = collector.parseConsensusResponse(
         '{"satisfaction":8,"readyToConclude":true,"additionalPoints":false,"reasoning":"agreed"}',
@@ -53,6 +99,47 @@ describe('W-118 review regressions', () => {
       expect(res.isFallback).toBe(false);
       expect(res.satisfactionLevel).toBe(8);
       expect(res.readyToMove).toBe(true);
+    });
+  });
+
+  describe('ConvergenceJudge quorum enforcement', () => {
+    it('does NOT converge when only 1 of 5 participants has a valid vote (3 fallback + 1 estimated)', () => {
+      const judge = new ConvergenceJudge();
+      const votes: ConsensusIndicator[] = [
+        {
+          agentId: 'a1',
+          satisfactionLevel: 10,
+          hasAdditionalPoints: false,
+          questionsForOthers: [],
+          readyToMove: true,
+          reasoning: 'valid yes',
+          parseStatus: 'parsed',
+          isFallback: false
+        },
+        ...['a2', 'a3', 'a4'].map((agentId) => ({
+          agentId,
+          satisfactionLevel: 5,
+          hasAdditionalPoints: false,
+          questionsForOthers: [],
+          readyToMove: false,
+          reasoning: 'invalid',
+          parseStatus: 'fallback' as const,
+          isFallback: true
+        })),
+        {
+          agentId: 'a5',
+          satisfactionLevel: 10,
+          hasAdditionalPoints: false,
+          questionsForOthers: [],
+          readyToMove: false,
+          reasoning: 'Early exit estimated',
+          parseStatus: 'estimated',
+          isFallback: true
+        }
+      ];
+
+      const decision = judge.judge(votes, { shouldContinue: false, overallConsensus: 10 }, 5);
+      expect(decision.converged).toBe(false);
     });
   });
 
@@ -73,6 +160,15 @@ describe('W-118 review regressions', () => {
       const cfg = resolveLLMExecutorConfig('eiro-001', { provider: 'gemini' });
       expect(cfg.provider).toBe('gemini');
       expect(cfg.model).toBe('gemini-3-flash-preview');
+    });
+
+    it('does NOT leak DEFAULT_LLM_MODEL to an explicit provider without a built-in default', () => {
+      process.env.DEFAULT_LLM_PROVIDER = 'openai';
+      process.env.DEFAULT_LLM_MODEL = 'cloud-only-model';
+
+      expect(() => resolveLLMExecutorConfig('eiro-001', { provider: 'ollama' })).toThrow(
+        /No default model configured for provider "ollama"/
+      );
     });
   });
 

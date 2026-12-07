@@ -119,5 +119,12 @@ describe('VectorStore (@lancedb/lancedb)', () => {
 
     expect(filtered).toHaveLength(1);
     expect(filtered[0].chunk.id).toBe('target-local-file');
+
+    // Non-matching filter returns empty directly via DB-side prefilter
+    const empty = await store.search([1, 0, 0, 0], {
+      topK: 5,
+      filters: { sourceType: ['web-search'] }
+    });
+    expect(empty).toHaveLength(0);
   });
 });

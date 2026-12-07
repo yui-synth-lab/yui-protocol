@@ -779,7 +779,9 @@ ${actionLines}
         questions: c.questionsForOthers,
         readyToMove: c.readyToMove,
         reasoning: c.reasoning,
-        timestamp: new Date()
+        timestamp: new Date(),
+        ...(c.parseStatus !== undefined ? { parseStatus: c.parseStatus } : {}),
+        ...(c.isFallback !== undefined ? { isFallback: c.isFallback } : {})
       }));
 
       const snapshot: SessionConsensusSnapshot = {

@@ -24,9 +24,13 @@ export function resolveLLMExecutorConfig(
   const resolvedModel =
     options?.model ||
     (useEnvModel ? envDefaultModel : undefined) ||
-    DEFAULT_PROVIDER_MODELS[provider] ||
-    envDefaultModel ||
-    DEFAULT_PROVIDER_MODELS.openai;
+    DEFAULT_PROVIDER_MODELS[provider];
+
+  if (!resolvedModel) {
+    throw new Error(
+      `No default model configured for provider "${provider}". Specify options.model explicitly.`
+    );
+  }
 
   return {
     agentId,

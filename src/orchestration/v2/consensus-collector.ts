@@ -61,12 +61,15 @@ export class ConsensusCollector {
         consensusData.push(consensus);
         checkedAgents++;
 
-        // 継続したいエージェントをカウント (readyToMove が false または hasAdditionalPoints が true)
-        if (!consensus.readyToMove || consensus.hasAdditionalPoints) {
+        // 継続したい有効票のみをカウント（無効票・フォールバック票は早期終了の継続票に含めない）
+        const isValidVote = !consensus.isFallback && consensus.parseStatus !== 'error';
+        if (isValidVote && (!consensus.readyToMove || consensus.hasAdditionalPoints)) {
           continuingVotes++;
           log.info(`${agent.getAgent().name} wants to continue (ready:${consensus.readyToMove}, critical:${consensus.hasAdditionalPoints}) (${continuingVotes}/${checkedAgents})`);
-        } else {
+        } else if (isValidVote) {
           log.info(`${agent.getAgent().name} ready to conclude (ready:${consensus.readyToMove}, critical:${consensus.hasAdditionalPoints}) (${continuingVotes}/${checkedAgents})`);
+        } else {
+          log.warn(`${agent.getAgent().name} returned invalid/fallback consensus vote (status:${consensus.parseStatus}); not counting toward early exit`);
         }
 
         // 早期終了条件: 継続票が過半数を超えた時点で次ラウンドへ
@@ -173,16 +176,28 @@ export class ConsensusCollector {
               typeof val === 'boolean' ? val : null;
 
             const parseStrictSatisfaction = (val: unknown): number | null => {
+              let num: number;
               if (typeof val === 'number') {
-                return Number.isFinite(val) ? Math.min(10, Math.max(1, Math.round(val))) : null;
-              }
-              if (typeof val === 'string') {
+                num = val;
+              } else if (typeof val === 'string') {
                 const trimmed = val.trim();
                 if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
-                const num = Number(trimmed);
-                return Number.isFinite(num) ? Math.min(10, Math.max(1, Math.round(num))) : null;
+                num = Number(trimmed);
+              } else {
+                return null;
               }
-              return null;
+              if (!Number.isFinite(num) || num < 1 || num > 10) return null;
+              return Math.round(num);
+            };
+
+            const resolveBooleanAliases = (values: unknown[]): { value?: boolean; invalid: boolean } => {
+              const defined = values.filter(v => v !== undefined);
+              if (defined.length === 0) return { invalid: false };
+              const parsedValues = defined.map(parseStrictBoolean);
+              if (parsedValues.some(v => v === null)) return { invalid: true };
+              const first = parsedValues[0] as boolean;
+              if (parsedValues.some(v => v !== first)) return { invalid: true };
+              return { value: first, invalid: false };
             };
 
             let hasInvalidField = false;
@@ -198,30 +213,23 @@ export class ConsensusCollector {
               }
             }
 
-            const rawReady = json.readyToConclude !== undefined ? json.readyToConclude : json.readyToMove;
-            if (rawReady !== undefined) {
-              const parsedReady = parseStrictBoolean(rawReady);
-              if (parsedReady === null) {
-                hasInvalidField = true;
-              } else {
-                readyToMove = parsedReady;
-                hasValidVoteSignal = true;
-              }
+            const readyResult = resolveBooleanAliases([json.readyToConclude, json.readyToMove]);
+            if (readyResult.invalid) {
+              hasInvalidField = true;
+            } else if (readyResult.value !== undefined) {
+              readyToMove = readyResult.value;
+              hasValidVoteSignal = true;
             }
 
-            const rawAdditional =
-              json.additionalPoints !== undefined
-                ? json.additionalPoints
-                : json.anotherRoundValuable !== undefined
-                  ? json.anotherRoundValuable
-                  : json.hasAdditionalPoints;
-            if (rawAdditional !== undefined) {
-              const parsedAdditional = parseStrictBoolean(rawAdditional);
-              if (parsedAdditional === null) {
-                hasInvalidField = true;
-              } else {
-                hasAdditionalPoints = parsedAdditional;
-              }
+            const additionalResult = resolveBooleanAliases([
+              json.additionalPoints,
+              json.anotherRoundValuable,
+              json.hasAdditionalPoints
+            ]);
+            if (additionalResult.invalid) {
+              hasInvalidField = true;
+            } else if (additionalResult.value !== undefined) {
+              hasAdditionalPoints = additionalResult.value;
             }
 
             if (json.questions && Array.isArray(json.questions)) {
@@ -274,15 +282,31 @@ export class ConsensusCollector {
       let capturingReasoning = false;
       const reasoningLines: string[] = [];
       let matchedStructuredField = false;
+      let textHasInvalidField = false;
+
+      const parseTextYesNo = (rawValue: string): boolean | null => {
+        const cleaned = rawValue.trim().toLowerCase();
+        if (/^(yes|true)\b/.test(cleaned)) return true;
+        if (/^(no|false)\b/.test(cleaned)) return false;
+        return null;
+      };
 
       for (let i = 0; i < lines.length; i++) {
         const trimmed = lines[i].trim();
 
         if (trimmed.startsWith('Satisfaction:')) {
-          const match = trimmed.match(/(\d+)/);
+          const rawSat = trimmed.slice('Satisfaction:'.length).trim();
+          const match = rawSat.match(/^(-?\d+(?:\.\d+)?)(?:\s*\/\s*10)?\b/);
           if (match) {
-            satisfactionLevel = Math.min(10, Math.max(1, parseInt(match[1], 10)));
-            matchedStructuredField = true;
+            const num = Number(match[1]);
+            if (Number.isFinite(num) && num >= 1 && num <= 10) {
+              satisfactionLevel = Math.round(num);
+              matchedStructuredField = true;
+            } else {
+              textHasInvalidField = true;
+            }
+          } else {
+            textHasInvalidField = true;
           }
           capturingReasoning = false;
         } else if (trimmed.startsWith('Meaningful insights:')) {
@@ -291,17 +315,25 @@ export class ConsensusCollector {
           // hasAdditionalPointsは別途Critical pointsで判定する
           capturingReasoning = false;
         } else if (trimmed.startsWith('Ready to conclude:')) {
-          readyToMove = trimmed.toLowerCase().includes('yes');
-          matchedStructuredField = true;
+          const parsedReady = parseTextYesNo(trimmed.slice('Ready to conclude:'.length));
+          if (parsedReady === null) {
+            textHasInvalidField = true;
+          } else {
+            readyToMove = parsedReady;
+            matchedStructuredField = true;
+          }
           capturingReasoning = false;
         } else if (trimmed.startsWith('Critical points remaining:')) {
-          // 重要な未討論ポイントがある場合、継続が必要
-          const hasCriticalPoints = trimmed.toLowerCase().includes('yes');
-          if (hasCriticalPoints) {
-            readyToMove = false; // 重要ポイントがあれば継続
-            hasAdditionalPoints = true;
+          const parsedCritical = parseTextYesNo(trimmed.slice('Critical points remaining:'.length));
+          if (parsedCritical === null) {
+            textHasInvalidField = true;
+          } else {
+            if (parsedCritical) {
+              readyToMove = false; // 重要ポイントがあれば継続
+              hasAdditionalPoints = true;
+            }
+            matchedStructuredField = true;
           }
-          matchedStructuredField = true;
           capturingReasoning = false;
         } else if (trimmed.startsWith('Reasoning:')) {
           // Reasoning の開始
@@ -330,7 +362,7 @@ export class ConsensusCollector {
         reasoning = textReasoning;
       }
 
-      if (matchedStructuredField) {
+      if (matchedStructuredField && !textHasInvalidField) {
         // 満足度ベースの自動判定ロジック強化
         if (satisfactionLevel >= 7 && hasAdditionalPoints && !readyToMove) {
           log.info(`${agentId}: High satisfaction (${satisfactionLevel}) detected, considering readiness adjustment`);
@@ -355,10 +387,10 @@ export class ConsensusCollector {
 
     return {
       agentId,
-      satisfactionLevel,
-      hasAdditionalPoints,
-      questionsForOthers,
-      readyToMove,
+      satisfactionLevel: 5,
+      hasAdditionalPoints: false,
+      questionsForOthers: [],
+      readyToMove: false,
       reasoning,
       parseStatus: 'fallback',
       isFallback: true
@@ -367,7 +399,7 @@ export class ConsensusCollector {
 
   /**
    * 途中で切れた JSON（max_tokens 打ち切り等）から主要フィールドを正規表現で救出する。
-   * satisfaction または readyToConclude/readyToMove のいずれかが取得できた場合のみ回復成功とみなす。
+   * 厳格なトークン境界・範囲（1-10）・型・alias 整合性を満たさない場合は null を返し fallback へ落とす。
    */
   private recoverTruncatedJson(response: string, agentId: string): ConsensusIndicator | null {
     // JSON オブジェクトの開始がない場合は対象外
@@ -375,21 +407,52 @@ export class ConsensusCollector {
       return null;
     }
 
-    const satMatch = response.match(/"satisfaction"\s*:\s*(\d+(?:\.\d+)?)/);
-    const readyMatch = response.match(/"(?:readyToConclude|readyToMove)"\s*:\s*(true|false)/i);
-    const addMatch = response.match(/"(?:additionalPoints|anotherRoundValuable|hasAdditionalPoints)"\s*:\s*(true|false)/i);
-    const reasonMatch = response.match(/"reasoning"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
-    const questionsMatch = response.match(/"questions"\s*:\s*\[([^\]]*)/);
+    const extractRawValue = (key: string): string | undefined => {
+      const m = response.match(new RegExp(`"${key}"\\s*:\\s*([^,}\\n]+)`));
+      return m ? m[1].trim() : undefined;
+    };
 
-    if (!satMatch && !readyMatch) {
+    const parseStrictBoolToken = (raw: string | undefined): { present: boolean; value?: boolean; invalid: boolean } => {
+      if (raw === undefined) return { present: false, invalid: false };
+      if (raw === 'true') return { present: true, value: true, invalid: false };
+      if (raw === 'false') return { present: true, value: false, invalid: false };
+      return { present: true, invalid: true };
+    };
+
+    const rawSat = extractRawValue('satisfaction');
+    let satisfactionLevel = 5;
+    let hasValidSat = false;
+    if (rawSat !== undefined) {
+      if (!/^\d+(?:\.\d+)?$/.test(rawSat)) return null;
+      const num = Number(rawSat);
+      if (!Number.isFinite(num) || num < 1 || num > 10) return null;
+      satisfactionLevel = Math.round(num);
+      hasValidSat = true;
+    }
+
+    const readyA = parseStrictBoolToken(extractRawValue('readyToConclude'));
+    const readyB = parseStrictBoolToken(extractRawValue('readyToMove'));
+    if (readyA.invalid || readyB.invalid) return null;
+    if (readyA.present && readyB.present && readyA.value !== readyB.value) return null;
+    const hasValidReady = readyA.present || readyB.present;
+    const readyToMove = readyA.present ? (readyA.value as boolean) : readyB.present ? (readyB.value as boolean) : false;
+
+    const addTokens = [
+      parseStrictBoolToken(extractRawValue('additionalPoints')),
+      parseStrictBoolToken(extractRawValue('anotherRoundValuable')),
+      parseStrictBoolToken(extractRawValue('hasAdditionalPoints'))
+    ];
+    if (addTokens.some(t => t.invalid)) return null;
+    const presentAdd = addTokens.filter(t => t.present).map(t => t.value as boolean);
+    if (presentAdd.length > 1 && presentAdd.some(v => v !== presentAdd[0])) return null;
+    const hasAdditionalPoints = presentAdd.length > 0 ? presentAdd[0] : false;
+
+    if (!hasValidSat && !hasValidReady) {
       return null;
     }
 
-    const satisfactionLevel = satMatch
-      ? Math.min(10, Math.max(1, parseInt(satMatch[1], 10)))
-      : 5;
-    const readyToMove = readyMatch ? readyMatch[1].toLowerCase() === 'true' : false;
-    const hasAdditionalPoints = addMatch ? addMatch[1].toLowerCase() === 'true' : false;
+    const reasonMatch = response.match(/"reasoning"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
+    const questionsMatch = response.match(/"questions"\s*:\s*\[([^\]]*)/);
 
     let reasoning = '';
     if (reasonMatch) {

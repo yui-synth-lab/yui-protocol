@@ -51,6 +51,10 @@ export class VectorStore {
             id: 'init',
             vector: new Array(this.config.embeddingDimension).fill(0),
             text: 'Initialization document',
+            sourceType: 'custom',
+            agentId: '',
+            sessionId: '',
+            createdAtMs: 0,
             metadata: JSON.stringify({
               source: 'system',
               sourceType: 'custom',
@@ -86,6 +90,10 @@ export class VectorStore {
         id: chunk.id,
         vector: chunk.embedding || new Array(this.config.embeddingDimension).fill(0),
         text: chunk.content,
+        sourceType: chunk.metadata.sourceType || 'custom',
+        agentId: chunk.metadata.agentId || '',
+        sessionId: chunk.metadata.sessionId || '',
+        createdAtMs: chunk.metadata.createdAt.getTime(),
         metadata: JSON.stringify({
           ...chunk.metadata,
           chunkIndex: chunk.chunkIndex,
@@ -101,6 +109,32 @@ export class VectorStore {
       console.error('[VectorStore] Failed to add chunks:', error);
       throw new Error(`Failed to add chunks: ${error}`);
     }
+  }
+
+  /**
+   * Build SQL WHERE clause for DB-side prefiltering on indexed metadata columns
+   */
+  private buildWhereClause(filters?: RAGQuery['filters']): string | undefined {
+    const clauses: string[] = ["id != 'init'"];
+    const esc = (val: string) => val.replace(/'/g, "''");
+
+    if (filters?.sourceType && filters.sourceType.length > 0) {
+      const list = filters.sourceType.map(s => `'${esc(s)}'`).join(', ');
+      clauses.push(`"sourceType" IN (${list})`);
+    }
+    if (filters?.agentId) {
+      clauses.push(`"agentId" = '${esc(filters.agentId)}'`);
+    }
+    if (filters?.sessionId) {
+      clauses.push(`"sessionId" = '${esc(filters.sessionId)}'`);
+    }
+    if (filters?.dateRange) {
+      clauses.push(
+        `"createdAtMs" >= ${filters.dateRange.start.getTime()} AND "createdAtMs" <= ${filters.dateRange.end.getTime()}`
+      );
+    }
+
+    return clauses.join(' AND ');
   }
 
   /**
@@ -128,11 +162,6 @@ export class VectorStore {
       const distanceType: 'cosine' | 'dot' | 'l2' = this.config.distanceMetric === 'euclidean'
         ? 'l2'
         : (this.config.distanceMetric ?? 'cosine');
-
-      const totalRows = hasFilters ? await this.table.countRows() : 0;
-      const initialLimit = hasFilters
-        ? Math.min(Math.max(totalRows, 1), Math.max(topK * 4, 20))
-        : topK + 1;
 
       const filterRows = (rawResults: any[]): RetrievalResult[] => {
         const matched: RetrievalResult[] = [];
@@ -197,25 +226,30 @@ export class VectorStore {
         return matched;
       };
 
-      // Perform vector search using @lancedb/lancedb API
-      let results = await this.table
-        .vectorSearch(queryVector)
-        .distanceType(distanceType)
-        .limit(initialLimit)
-        .toArray();
-
-      let retrievalResults = filterRows(results as any[]);
-
-      // If metadata filters reduced results below topK and more rows exist in the table,
-      // expand the search window to cover all rows so matching documents are never missed.
-      if (hasFilters && retrievalResults.length < topK && initialLimit < totalRows) {
-        results = await this.table
+      const whereClause = this.buildWhereClause(options.filters);
+      let rawResults: any[];
+      try {
+        // Prefer DB-side prefiltering so non-matching rows are never materialized in JS
+        const query = this.table
+          .vectorSearch(queryVector)
+          .distanceType(distanceType);
+        if (whereClause) {
+          query.where(whereClause);
+        }
+        rawResults = (await query.limit(topK).toArray()) as any[];
+      } catch (prefilterError) {
+        // Legacy table fallback (tables created before metadata columns existed)
+        console.warn('[VectorStore] DB prefilter unavailable on legacy schema, falling back to bounded JS filter:', prefilterError);
+        const totalRows = await this.table.countRows();
+        const boundedLimit = hasFilters ? Math.min(Math.max(totalRows, 1), Math.max(topK * 10, 200)) : topK + 1;
+        rawResults = (await this.table
           .vectorSearch(queryVector)
           .distanceType(distanceType)
-          .limit(totalRows)
-          .toArray();
-        retrievalResults = filterRows(results as any[]);
+          .limit(boundedLimit)
+          .toArray()) as any[];
       }
+
+      const retrievalResults = filterRows(rawResults);
 
       console.log(`[VectorStore] Found ${retrievalResults.length} results for query`);
       return retrievalResults;

@@ -436,6 +436,8 @@ export interface AgentConsensusData {
   readyToMove: boolean;
   reasoning: string;
   timestamp: Date;
+  parseStatus?: import('./consensus.js').ConsensusParseStatus;
+  isFallback?: boolean;
 }
 
 export interface SessionConsensusSnapshot {

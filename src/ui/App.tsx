@@ -156,8 +156,12 @@ const Menu: React.FC<{
 
         {/* Content */}
         <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-          {activeTab === 'sessions' && (
-            <div id="menu-panel-sessions" role="tabpanel" aria-labelledby="menu-tab-sessions">
+          <div
+            id="menu-panel-sessions"
+            role="tabpanel"
+            aria-labelledby="menu-tab-sessions"
+            hidden={activeTab !== 'sessions'}
+          >
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-medium text-[var(--yui-ink-muted)]">Sessions</h3>
                 <button
@@ -282,11 +286,16 @@ const Menu: React.FC<{
                   })
                 )}
               </div>
-            </div>
-          )}
+          </div>
 
-          {activeTab === 'agents' && (
-            <div id="menu-panel-agents" role="tabpanel" aria-labelledby="menu-tab-agents">
+          <div
+            id="menu-panel-agents"
+            role="tabpanel"
+            aria-labelledby="menu-tab-agents"
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: WAI-ARIA APG requires focusable tabpanel when it has no interactive descendants
+            tabIndex={0}
+            hidden={activeTab !== 'agents'}
+          >
               <h3 className="text-sm font-medium text-[var(--yui-ink-muted)] mb-3">Available Agents</h3>
               <div className="space-y-2.5">
                 {availableAgents.map((agent) => {
@@ -332,8 +341,7 @@ const Menu: React.FC<{
                   <p><strong>Memory:</strong> Local, Session, Cross-Session</p>
                 </div>
               </div>
-            </div>
-          )}
+          </div>
         </div>
       </div>
     </dialog>

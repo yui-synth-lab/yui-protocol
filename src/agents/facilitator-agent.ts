@@ -206,7 +206,8 @@ No explanation needed - just the JSON array.`;
 
     const avgSatisfaction = validIndicators.reduce((sum, ind) => sum + ind.satisfactionLevel, 0) / validIndicators.length;
     const readyCount = validIndicators.filter(ind => ind.readyToMove).length;
-    const readyRatio = readyCount / validIndicators.length;
+    // Readiness ratio is evaluated against all participating agents so invalid/fallback votes cannot inflate readiness
+    const readyRatio = readyCount / indicators.length;
 
     // Fixed consensus calculation: weight satisfaction more heavily than readiness
     // Satisfaction represents dialogue quality, readiness represents completion desire
