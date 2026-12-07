@@ -1,7 +1,7 @@
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { VectorStore } from '../src/kernel/rag/vector-store.js';
 import type { DocumentChunk } from '../src/types/rag.js';
 
@@ -219,4 +219,43 @@ describe('VectorStore (@lancedb/lancedb)', () => {
       await fs.rm(legacyDir, { recursive: true, force: true });
     }
   });
+  it('preserves appends during backfill and resumes legacy writes after migration', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'yui-lancedb-concurrent-'));
+    const { connect } = await import('@lancedb/lancedb');
+    const db = await connect(dir);
+    const row = (id: string) => ({
+      id, vector: [1, 0, 0, 0], text: id,
+      metadata: JSON.stringify({ source: id, sourceType: 'local-file', createdAt: '2026-12-01T00:00:00Z' })
+    });
+    const old = await db.createTable('yui_knowledge', [row('existing')]);
+    const migrated = new VectorStore({
+      storePath: dir, embeddingDimension: 4, embeddingProvider: 'local',
+      embeddingModel: 'test-model', indexType: 'IVF_FLAT', distanceMetric: 'cosine'
+    });
+    // The fluent SDK returns a new builder after whenMatchedUpdateAll().
+    // Hook the final builder's execute to inject an actual concurrent append.
+    const prototype = Object.getPrototypeOf(old.mergeInsert(['id', 'metadata']).whenMatchedUpdateAll());
+    const execute = prototype.execute;
+    let appended = false;
+    const hook = vi.spyOn(prototype, 'execute').mockImplementation(async function(this: any, data: any) {
+      if (!appended) {
+        appended = true;
+        await old.add([row('during-backfill')]);
+      }
+      return execute.call(this, data);
+    });
+    try {
+      await migrated.initialize();
+      expect(appended).toBe(true);
+      await old.add([row('after-migration')]);
+      const got = await migrated.search([1, 0, 0, 0], { topK: 10, filters: { sourceType: ['local-file'] } });
+      expect(got.map(r => r.chunk.id).sort()).toEqual(['after-migration', 'during-backfill', 'existing']);
+      expect((await migrated.getStats()).totalVectors).toBe(3);
+    } finally {
+      hook.mockRestore();
+      await migrated.close();
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
 });

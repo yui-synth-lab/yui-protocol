@@ -39,13 +39,12 @@ export class VectorStore {
       this.db = await connect(this.config.storePath);
       console.log(`[VectorStore] Connected to LanceDB at ${this.config.storePath}`);
 
-      // Create or open table
-      try {
+      // Only create if absent. A migration failure must never be mistaken for
+      // an absent table, and concurrent creators must not replace existing data.
+      if ((await this.db.tableNames()).includes('yui_knowledge')) {
         this.table = await this.db.openTable('yui_knowledge');
         console.log('[VectorStore] Opened existing table: yui_knowledge');
-        await this.migrateLegacyTableIfNeeded();
-      } catch (error) {
-        // Table doesn't exist, create it
+      } else {
         console.log('[VectorStore] Creating new table: yui_knowledge');
         this.table = await this.db.createTable('yui_knowledge', [
           {
@@ -62,8 +61,10 @@ export class VectorStore {
               createdAt: new Date().toISOString()
             })
           }
-        ]);
+        ], { mode: 'exist_ok' });
       }
+
+      await this.migrateLegacyTableIfNeeded();
 
       this.initialized = true;
       console.log('[VectorStore] Initialization complete');
@@ -74,61 +75,79 @@ export class VectorStore {
   }
 
   /**
-   * Detect legacy LanceDB tables (id/vector/text/metadata only) and migrate them
-   * in-place by backfilling indexed metadata columns from the JSON metadata field.
+   * Add nullable metadata columns transactionally without replacing existing
+   * rows. Backfill only those columns; concurrent appends are never discarded.
    */
   private async migrateLegacyTableIfNeeded(): Promise<void> {
-    if (!this.db || !this.table) return;
-
-    const schema = await this.table.schema();
-    const fieldNames = new Set(schema.fields.map((f: { name: string }) => f.name));
-    const requiredColumns = ['sourceType', 'agentId', 'sessionId', 'createdAtMs'];
-    const missingColumns = requiredColumns.filter(col => !fieldNames.has(col));
-    if (missingColumns.length === 0) {
-      return;
-    }
-
-    console.log(`[VectorStore] Migrating legacy table schema (adding ${missingColumns.join(', ')})`);
-    const existingRows = (await this.table.query().toArray()) as any[];
-    const migratedRows = existingRows.map((row: any) => {
-      let metadata: Record<string, any> = {};
+    if (!this.table) return;
+    const columns = [
+      { name: 'sourceType', valueSql: 'CAST(NULL AS STRING)' },
+      { name: 'agentId', valueSql: 'CAST(NULL AS STRING)' },
+      { name: 'sessionId', valueSql: 'CAST(NULL AS STRING)' },
+      { name: 'createdAtMs', valueSql: 'CAST(NULL AS DOUBLE)' }
+    ];
+    await this.table.checkoutLatest();
+    const fields = new Set((await this.table.schema()).fields.map(f => f.name));
+    const missing = columns.filter(col => !fields.has(col.name));
+    if (missing.length > 0) {
+      console.log(`[VectorStore] Adding legacy metadata columns: ${missing.map(c => c.name).join(', ')}`);
       try {
-        metadata = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : (row.metadata || {});
-      } catch {
-        metadata = {};
+        await this.table.addColumns(missing);
+      } catch (error) {
+        // A concurrent initializer may have added them. Only suppress that
+        // specific resolved state; otherwise fail without replacing anything.
+        await this.table.checkoutLatest();
+        const current = new Set((await this.table.schema()).fields.map(f => f.name));
+        if (columns.some(c => !current.has(c.name))) throw error;
       }
-      const createdMs = metadata.createdAt ? new Date(metadata.createdAt).getTime() : 0;
-      return {
-        id: String(row.id),
-        vector: Array.from(row.vector || new Array(this.config.embeddingDimension).fill(0)),
-        text: String(row.text ?? ''),
-        sourceType: String(metadata.sourceType || 'custom'),
-        agentId: String(metadata.agentId || ''),
-        sessionId: String(metadata.sessionId || ''),
-        createdAtMs: Number.isFinite(createdMs) ? createdMs : 0,
-        metadata: typeof row.metadata === 'string' ? row.metadata : JSON.stringify(metadata)
-      };
-    });
-
-    if (migratedRows.length === 0) {
-      migratedRows.push({
-        id: 'init',
-        vector: new Array(this.config.embeddingDimension).fill(0),
-        text: 'Initialization document',
-        sourceType: 'custom',
-        agentId: '',
-        sessionId: '',
-        createdAtMs: 0,
-        metadata: JSON.stringify({
-          source: 'system',
-          sourceType: 'custom',
-          createdAt: new Date().toISOString()
-        })
-      });
     }
+    await this.backfillPendingMetadata();
+  }
 
-    this.table = await this.db.createTable('yui_knowledge', migratedRows, { mode: 'overwrite' });
-    console.log(`[VectorStore] Migrated ${migratedRows.length} rows to indexed metadata schema`);
+  /** Resume interrupted migrations and handle rows appended by legacy writers. */
+  private async backfillPendingMetadata(): Promise<void> {
+    if (!this.table) return;
+    const table = this.table;
+    const pending = '"sourceType" IS NULL OR "agentId" IS NULL OR "sessionId" IS NULL OR "createdAtMs" IS NULL';
+    await table.checkoutLatest();
+    for (;;) {
+      // Only transfer the columns needed for backfill, in bounded batches.
+      const rows = await table.query().where(pending).select(['id', 'metadata']).limit(256).toArray();
+      if (rows.length === 0) return;
+      const unique = new Map<string, { id: string; metadata: string; sourceType: string; agentId: string; sessionId: string; createdAtMs: number }>();
+      for (const row of rows) {
+        if (typeof row.id !== 'string' || typeof row.metadata !== 'string') {
+          throw new Error('Invalid legacy RAG row identity or metadata');
+        }
+        const metadata = JSON.parse(row.metadata);
+        if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
+          throw new Error(`Invalid legacy RAG metadata for ${row.id}`);
+        }
+        const createdMs = metadata.createdAt ? new Date(metadata.createdAt).getTime() : 0;
+        unique.set(JSON.stringify([row.id, row.metadata]), {
+          id: row.id,
+          metadata: row.metadata,
+          sourceType: String(metadata.sourceType || 'custom'),
+          agentId: String(metadata.agentId || ''),
+          sessionId: String(metadata.sessionId || ''),
+          createdAtMs: Number.isFinite(createdMs) ? createdMs : 0
+        });
+      }
+      // Match identity AND the exact original metadata, and update only the
+      // supplied columns. No insert/delete clause: concurrent changes survive.
+      const result = await table.mergeInsert(['id', 'metadata'])
+        .whenMatchedUpdateAll()
+        .execute([...unique.values()]);
+      await table.checkoutLatest();
+      if (result.numUpdatedRows === 0) {
+        // A concurrent deletion or edit can invalidate the entire batch.
+        // Fail explicitly instead of looping forever or losing data.
+        if (await table.countRows(pending) > 0) {
+          throw new Error('Concurrent legacy metadata updates prevented backfill; retry the operation');
+        }
+        return;
+      }
+    }
   }
 
   /**
@@ -285,28 +304,14 @@ export class VectorStore {
         return matched;
       };
 
+      // A legacy writer may have appended rows since initialization. Resume
+      // any pending metadata before filtering, retaining full recall.
+      if (hasFilters) await this.backfillPendingMetadata();
       const whereClause = this.buildWhereClause(options.filters);
-      let rawResults: any[];
-      try {
-        // Prefer DB-side prefiltering so non-matching rows are never materialized in JS
-        const query = this.table
-          .vectorSearch(queryVector)
-          .distanceType(distanceType);
-        if (whereClause) {
-          query.where(whereClause);
-        }
-        rawResults = (await query.limit(topK).toArray()) as any[];
-      } catch (prefilterError) {
-        // Legacy table fallback (tables created before metadata columns existed)
-        console.warn('[VectorStore] DB prefilter unavailable on legacy schema, falling back to bounded JS filter:', prefilterError);
-        const totalRows = await this.table.countRows();
-        const boundedLimit = hasFilters ? Math.min(Math.max(totalRows, 1), Math.max(topK * 10, 200)) : topK + 1;
-        rawResults = (await this.table
-          .vectorSearch(queryVector)
-          .distanceType(distanceType)
-          .limit(boundedLimit)
-          .toArray()) as any[];
-      }
+      const query = this.table.vectorSearch(queryVector).distanceType(distanceType);
+      if (whereClause) query.where(whereClause);
+      // Errors are explicit rather than silently limiting a legacy search window.
+      const rawResults = await query.limit(topK).toArray();
 
       const retrievalResults = filterRows(rawResults);
 
