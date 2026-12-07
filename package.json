@@ -11,6 +11,8 @@
     "dev": "vite",
     "dev:server": "node dist/server/index.js",
     "clean": "rimraf dist",
+    "lint": "biome lint src",
+    "format:check": "biome format src",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "build": "depcruise src --config .dependency-cruiser.cjs && vite build && tsc -p tsconfig.server.json",
     "preview": "vite preview",
@@ -64,6 +66,7 @@
     "vectordb": "^0.21.2"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.1",
     "@testing-library/user-event": "^14.6.1",
