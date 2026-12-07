@@ -53,10 +53,12 @@ export class ConvergenceJudge {
     round: number,
     llmCallsSoFar?: number
   ): ConvergenceDecision {
-    const totalAgentsChecked = consensusData.length;
-    const readyToMoveCount = consensusData.filter(c => c.readyToMove).length;
+    // パース不能フォールバックやエラーエントリを満足度平均・収束判定から除外する
+    const validConsensus = consensusData.filter(c => !c.isFallback && c.parseStatus !== 'error');
+    const totalAgentsChecked = validConsensus.length;
+    const readyToMoveCount = validConsensus.filter(c => c.readyToMove).length;
     const averageSatisfaction = totalAgentsChecked > 0
-      ? consensusData.reduce((sum, c) => sum + c.satisfactionLevel, 0) / totalAgentsChecked
+      ? validConsensus.reduce((sum, c) => sum + c.satisfactionLevel, 0) / totalAgentsChecked
       : 0;
     const majorityThreshold = Math.ceil(totalAgentsChecked / 2);
 

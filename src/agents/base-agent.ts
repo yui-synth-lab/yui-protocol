@@ -817,6 +817,7 @@ export abstract class BaseAgent implements DialogueAgent {
   ): Promise<string> {
     const startTime = Date.now();
     let executor: AIExecutor | undefined;
+    let errorLogged = false;
     try {
       executor = await this.ensureAIExecutor(stage);
       const result = await executor.execute(prompt, personality);
@@ -836,6 +837,9 @@ export abstract class BaseAgent implements DialogueAgent {
       }
 
       const duration = Date.now() - startTime;
+      const failureMessage = result.success
+        ? undefined
+        : `AI execution failed: ${result.error}${result.errorDetails ? ` | Details: ${JSON.stringify(result.errorDetails)}` : ''}`;
       await this.logInteraction(
         sessionId,
         stage,
@@ -844,27 +848,33 @@ export abstract class BaseAgent implements DialogueAgent {
         result.content,
         duration,
         result.success ? 'success' : 'error',
-        result.success ? undefined : `AI execution failed: ${result.error}${result.errorDetails ? ` | Details: ${JSON.stringify(result.errorDetails)}` : ''}`,
+        failureMessage,
         executor['provider'],
         executor['model'],
         result.tokensUsed
       );
+      if (!result.success) {
+        errorLogged = true;
+        throw new Error(failureMessage);
+      }
       return result.content;
     } catch (error) {
-      const duration = Date.now() - startTime;
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      await this.logInteraction(
-        sessionId,
-        stage,
-        prompt,
-        personality,
-        `Error occurred during ${operationName}`,
-        duration,
-        'error',
-        errorMessage,
-        executor ? executor['provider'] : undefined,
-        executor ? executor['model'] : undefined
-      );
+      if (!errorLogged) {
+        const duration = Date.now() - startTime;
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+        await this.logInteraction(
+          sessionId,
+          stage,
+          prompt,
+          personality,
+          `Error occurred during ${operationName}`,
+          duration,
+          'error',
+          errorMessage,
+          executor ? executor['provider'] : undefined,
+          executor ? executor['model'] : undefined
+        );
+      }
       throw error;
     }
   }
@@ -880,6 +890,7 @@ export abstract class BaseAgent implements DialogueAgent {
   ): Promise<string> {
     const startTime = Date.now();
     let executor: AIExecutor | undefined;
+    let errorLogged = false;
     try {
       // Create a temporary AI executor with the custom agent ID (containing '-finalizer')
       // This will trigger the high-cost LLM configuration
@@ -911,6 +922,9 @@ export abstract class BaseAgent implements DialogueAgent {
       const result = await executor.execute(prompt, personality);
 
       const duration = Date.now() - startTime;
+      const failureMessage = result.success
+        ? undefined
+        : `AI execution failed: ${result.error}${result.errorDetails ? ` | Details: ${JSON.stringify(result.errorDetails)}` : ''}`;
       await this.logInteraction(
         sessionId,
         stage,
@@ -919,30 +933,37 @@ export abstract class BaseAgent implements DialogueAgent {
         result.content,
         duration,
         result.success ? 'success' : 'error',
-        result.success ? undefined : `AI execution failed: ${result.error}${result.errorDetails ? ` | Details: ${JSON.stringify(result.errorDetails)}` : ''}`,
+        failureMessage,
         executor['provider'],
         executor['model'],
         result.tokensUsed
       );
 
+      if (!result.success) {
+        errorLogged = true;
+        throw new Error(failureMessage);
+      }
+
       console.log(`[BaseAgent] Used high-cost LLM for finalizer ${customAgentId}, provider: ${executor['provider']}, model: ${executor['model']}`);
 
       return result.content;
     } catch (error) {
-      const duration = Date.now() - startTime;
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      await this.logInteraction(
-        sessionId,
-        stage,
-        prompt,
-        personality,
-        `Error occurred during ${operationName}`,
-        duration,
-        'error',
-        errorMessage,
-        executor ? executor['provider'] : undefined,
-        executor ? executor['model'] : undefined
-      );
+      if (!errorLogged) {
+        const duration = Date.now() - startTime;
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+        await this.logInteraction(
+          sessionId,
+          stage,
+          prompt,
+          personality,
+          `Error occurred during ${operationName}`,
+          duration,
+          'error',
+          errorMessage,
+          executor ? executor['provider'] : undefined,
+          executor ? executor['model'] : undefined
+        );
+      }
       throw error;
     }
   }
@@ -988,6 +1009,7 @@ export abstract class BaseAgent implements DialogueAgent {
     const condensedPersonality = `You are ${this.agent.name} (${this.agent.id}), a ${this.agent.style}-style thinker (priority: ${this.agent.priority}). Tone: ${this.agent.tone}. Answer strictly in the requested format.`;
     const startTime = Date.now();
     let executor: AIExecutor | undefined;
+    let errorLogged = false;
     try {
       executor = await this.executorFactory.getExecutor(`${this.agent.id}-${tier}`, {
         provider: tierConfig.provider,
@@ -996,6 +1018,9 @@ export abstract class BaseAgent implements DialogueAgent {
       }, tier);
       const result = await executor.execute(prompt, condensedPersonality);
       const duration = Date.now() - startTime;
+      const failureMessage = result.success
+        ? undefined
+        : `AI execution failed: ${result.error}`;
       await this.logInteraction(
         sessionId,
         stage,
@@ -1004,27 +1029,33 @@ export abstract class BaseAgent implements DialogueAgent {
         result.content,
         duration,
         result.success ? 'success' : 'error',
-        result.success ? undefined : `AI execution failed: ${result.error}`,
+        failureMessage,
         executor['provider'],
         executor['model'],
         result.tokensUsed
       );
+      if (!result.success) {
+        errorLogged = true;
+        throw new Error(failureMessage);
+      }
       return result.content;
     } catch (error) {
-      const duration = Date.now() - startTime;
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      await this.logInteraction(
-        sessionId,
-        stage,
-        prompt,
-        condensedPersonality,
-        `Error occurred during ${operationName}`,
-        duration,
-        'error',
-        errorMessage,
-        executor ? executor['provider'] : undefined,
-        executor ? executor['model'] : undefined
-      );
+      if (!errorLogged) {
+        const duration = Date.now() - startTime;
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+        await this.logInteraction(
+          sessionId,
+          stage,
+          prompt,
+          condensedPersonality,
+          `Error occurred during ${operationName}`,
+          duration,
+          'error',
+          errorMessage,
+          executor ? executor['provider'] : undefined,
+          executor ? executor['model'] : undefined
+        );
+      }
       throw error;
     }
   }

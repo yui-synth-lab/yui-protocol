@@ -1,5 +1,7 @@
 import type { Message } from './index.js';
 
+export type ConsensusParseStatus = 'parsed' | 'recovered' | 'fallback' | 'error';
+
 export interface ConsensusIndicator {
   agentId: string;
   satisfactionLevel: number;     // 1-10
@@ -7,6 +9,8 @@ export interface ConsensusIndicator {
   questionsForOthers: string[];
   readyToMove: boolean;
   reasoning: string;             // 納得度の理由
+  parseStatus?: ConsensusParseStatus;
+  isFallback?: boolean;
 }
 
 export interface DialogueState {

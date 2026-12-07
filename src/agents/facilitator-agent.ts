@@ -190,19 +190,23 @@ No explanation needed - just the JSON array.`;
   public calculateOverallConsensus(indicators: ConsensusIndicator[]): number {
     if (indicators.length === 0) return 0;
 
+    // パース不能フォールバックやエラーエントリを集計から除外
+    const validIndicators = indicators.filter(ind => !ind.isFallback && ind.parseStatus !== 'error');
+    if (validIndicators.length === 0) return 0;
+
     // Separate actual responses from early exit estimations
-    const actualResponses = indicators.filter(ind =>
+    const actualResponses = validIndicators.filter(ind =>
       !ind.reasoning?.includes('Early exit') &&
       !ind.reasoning?.includes('Error occurred')
     );
-    const estimatedResponses = indicators.filter(ind =>
+    const estimatedResponses = validIndicators.filter(ind =>
       ind.reasoning?.includes('Early exit') ||
       ind.reasoning?.includes('Error occurred')
     );
 
-    const avgSatisfaction = indicators.reduce((sum, ind) => sum + ind.satisfactionLevel, 0) / indicators.length;
-    const readyCount = indicators.filter(ind => ind.readyToMove).length;
-    const readyRatio = readyCount / indicators.length;
+    const avgSatisfaction = validIndicators.reduce((sum, ind) => sum + ind.satisfactionLevel, 0) / validIndicators.length;
+    const readyCount = validIndicators.filter(ind => ind.readyToMove).length;
+    const readyRatio = readyCount / validIndicators.length;
 
     // Fixed consensus calculation: weight satisfaction more heavily than readiness
     // Satisfaction represents dialogue quality, readiness represents completion desire
@@ -1364,8 +1368,8 @@ ${Object.entries(voteCounts).map(([agent, count]) => `${agent}: ${count}票`).jo
     } catch (error) {
       console.error('[Facilitator] Error in vote analysis:', error);
 
-      // エラー時もログに記録
-      await this.logVotingAnalysis(prompt, `Error: ${(error as Error).message}`, votes, '');
+      // エラー時もログに記録（status: 'error' で失敗を隠蔽しない）
+      await this.logVotingAnalysis(prompt, `Error: ${(error as Error).message}`, votes, '', 'error', (error as Error).message);
 
       // エラー時のフォールバック: 最多得票者（複数の場合は全員）
       const maxVotes = Math.max(0, ...Object.values(voteCounts));
@@ -1382,7 +1386,9 @@ ${Object.entries(voteCounts).map(([agent, count]) => `${agent}: ${count}票`).jo
     prompt: string,
     output: string,
     votes: { agentId: string; voteFor: string | undefined; voteReasoning?: string }[],
-    selectedAgent: string
+    selectedAgent: string,
+    status: 'success' | 'error' = 'success',
+    errorMessage?: string
   ): Promise<void> {
     try {
       const logEntry = {
@@ -1395,7 +1401,8 @@ ${Object.entries(voteCounts).map(([agent, count]) => `${agent}: ${count}票`).jo
         prompt: prompt,
         output: `Action: vote_analysis | Selected: ${selectedAgent} | Reasoning: ${output}`,
         duration: 0,
-        status: 'success' as const,
+        status,
+        ...(errorMessage ? { error: errorMessage, isFallback: true } : {}),
         facilitatorAction: 'vote_analysis',
         facilitatorReasoning: `Analyzed ${votes.length} votes and selected ${selectedAgent}`,
         participationBalance: votes.reduce((acc, vote) => {

@@ -73,8 +73,10 @@ export class ConsensusCollector {
         if (continuingVotes >= majorityThreshold) {
           log.info(`Early exit: ${continuingVotes}/${checkedAgents} agents want to continue (majority reached)`);
 
-          // 既に回答したエージェントの平均満足度を計算
-          const actualResponses = consensusData.filter(c => !c.reasoning?.includes('Error occurred'));
+          // 既に回答した有効なエージェントの平均満足度を計算（エラー・フォールバックを除外）
+          const actualResponses = consensusData.filter(
+            c => !c.isFallback && c.parseStatus !== 'error' && !c.reasoning?.includes('Error occurred')
+          );
           const avgSatisfaction = actualResponses.length > 0
             ? actualResponses.reduce((sum, c) => sum + c.satisfactionLevel, 0) / actualResponses.length
             : 6; // フォールバック値
@@ -102,14 +104,16 @@ export class ConsensusCollector {
 
       } catch (error) {
         log.error(`Error gathering consensus from ${agent.getAgent().name}:`, error);
-        // フォールバック値
+        // エラー時は収束方向へ倒さず（readyToMove: false）、明示的に error/isFallback を付与
         consensusData.push({
           agentId: agent.getAgent().id,
           satisfactionLevel: 5,
           hasAdditionalPoints: false,
           questionsForOthers: [],
-          readyToMove: true,
-          reasoning: 'Error occurred during consensus gathering'
+          readyToMove: false,
+          reasoning: 'Error occurred during consensus gathering',
+          parseStatus: 'error',
+          isFallback: true
         });
         checkedAgents++;
       } finally {
@@ -146,7 +150,7 @@ export class ConsensusCollector {
       .replace('{additionalGuidance}', additionalGuidance);
   }
 
-  /** コンセンサス応答（JSON またはテキスト形式）を ConsensusIndicator に解析する */
+  /** コンセンサス応答（JSON・途中切れ JSON・テキスト形式）を ConsensusIndicator に解析する */
   parseConsensusResponse(response: string, agentId: string): ConsensusIndicator {
     // デフォルト値
     let satisfactionLevel = 5;
@@ -156,51 +160,66 @@ export class ConsensusCollector {
     let reasoning = '';
 
     try {
-      // 1. Try JSON parsing first
+      // 1. Try complete JSON parsing first
       const jsonMatch = response.match(/\[\s*\{[\s\S]*\}\s*\]|\{\s*"[\s\S]*"\s*:\s*[\s\S]*\}/);
       if (jsonMatch) {
         try {
-          const json = JSON.parse(jsonMatch[0]);
-          // Map JSON fields to ConsensusIndicator fields
-          if (json.satisfaction) satisfactionLevel = Math.min(10, Math.max(1, parseInt(json.satisfaction)));
+          const parsed = JSON.parse(jsonMatch[0]);
+          const json = Array.isArray(parsed) ? parsed[0] : parsed;
+          if (json && typeof json === 'object') {
+            if (json.satisfaction !== undefined && !Number.isNaN(Number(json.satisfaction))) {
+              satisfactionLevel = Math.min(10, Math.max(1, parseInt(String(json.satisfaction), 10)));
+            }
 
-          // Map boolean fields
-          if (json.readyToConclude !== undefined) readyToMove = json.readyToConclude;
-          else if (json.readyToMove !== undefined) readyToMove = json.readyToMove; // Fallback
+            if (json.readyToConclude !== undefined) readyToMove = Boolean(json.readyToConclude);
+            else if (json.readyToMove !== undefined) readyToMove = Boolean(json.readyToMove);
 
-          if (json.additionalPoints !== undefined) hasAdditionalPoints = json.additionalPoints;
-          else if (json.anotherRoundValuable !== undefined) hasAdditionalPoints = json.anotherRoundValuable;
-          else if (json.hasAdditionalPoints !== undefined) hasAdditionalPoints = json.hasAdditionalPoints;
+            if (json.additionalPoints !== undefined) hasAdditionalPoints = Boolean(json.additionalPoints);
+            else if (json.anotherRoundValuable !== undefined) hasAdditionalPoints = Boolean(json.anotherRoundValuable);
+            else if (json.hasAdditionalPoints !== undefined) hasAdditionalPoints = Boolean(json.hasAdditionalPoints);
 
-          if (json.questions && Array.isArray(json.questions)) questionsForOthers = json.questions;
+            if (json.questions && Array.isArray(json.questions)) questionsForOthers = json.questions;
 
-          if (json.reasoning) reasoning = json.reasoning;
+            if (json.reasoning) reasoning = String(json.reasoning);
 
-          // If successful, return immediately
-          return {
-            agentId,
-            satisfactionLevel,
-            hasAdditionalPoints,
-            questionsForOthers,
-            readyToMove,
-            reasoning
-          };
+            return {
+              agentId,
+              satisfactionLevel,
+              hasAdditionalPoints,
+              questionsForOthers,
+              readyToMove,
+              reasoning,
+              parseStatus: 'parsed',
+              isFallback: false
+            };
+          }
         } catch (e) {
-          log.warn(`JSON parsing failed for ${agentId}, falling back to text parsing`, e);
+          log.warn(`JSON parsing failed for ${agentId}, attempting truncated JSON recovery`, e);
         }
+      }
+
+      // 1.5. Truncated JSON recovery (e.g. max_tokens cut-off mid-JSON)
+      const recovered = this.recoverTruncatedJson(response, agentId);
+      if (recovered) {
+        log.warn(`Recovered consensus response from truncated JSON for ${agentId} (satisfaction=${recovered.satisfactionLevel}, ready=${recovered.readyToMove})`);
+        return recovered;
       }
 
       // 2. Fallback to Text Parsing
       const lines = response.split('\n');
       let capturingReasoning = false;
       const reasoningLines: string[] = [];
+      let matchedStructuredField = false;
 
       for (let i = 0; i < lines.length; i++) {
         const trimmed = lines[i].trim();
 
         if (trimmed.startsWith('Satisfaction:')) {
           const match = trimmed.match(/(\d+)/);
-          if (match) satisfactionLevel = Math.min(10, Math.max(1, parseInt(match[1])));
+          if (match) {
+            satisfactionLevel = Math.min(10, Math.max(1, parseInt(match[1], 10)));
+            matchedStructuredField = true;
+          }
           capturingReasoning = false;
         } else if (trimmed.startsWith('Meaningful insights:')) {
           // 新しいフォーマットでは meaningful insights を評価
@@ -209,6 +228,7 @@ export class ConsensusCollector {
           capturingReasoning = false;
         } else if (trimmed.startsWith('Ready to conclude:')) {
           readyToMove = trimmed.toLowerCase().includes('yes');
+          matchedStructuredField = true;
           capturingReasoning = false;
         } else if (trimmed.startsWith('Critical points remaining:')) {
           // 重要な未討論ポイントがある場合、継続が必要
@@ -217,6 +237,7 @@ export class ConsensusCollector {
             readyToMove = false; // 重要ポイントがあれば継続
             hasAdditionalPoints = true;
           }
+          matchedStructuredField = true;
           capturingReasoning = false;
         } else if (trimmed.startsWith('Reasoning:')) {
           // Reasoning の開始
@@ -245,12 +266,25 @@ export class ConsensusCollector {
         reasoning = textReasoning;
       }
 
-      // 満足度ベースの自動判定ロジック強化
-      if (satisfactionLevel >= 7 && hasAdditionalPoints && !readyToMove) {
-        // 高満足度でも継続希望の場合、満足度を基準に判断を調整
-        log.info(`${agentId}: High satisfaction (${satisfactionLevel}) detected, considering readiness adjustment`);
+      if (matchedStructuredField) {
+        // 満足度ベースの自動判定ロジック強化
+        if (satisfactionLevel >= 7 && hasAdditionalPoints && !readyToMove) {
+          log.info(`${agentId}: High satisfaction (${satisfactionLevel}) detected, considering readiness adjustment`);
+        }
+
+        return {
+          agentId,
+          satisfactionLevel,
+          hasAdditionalPoints,
+          questionsForOthers,
+          readyToMove,
+          reasoning,
+          parseStatus: 'parsed',
+          isFallback: false
+        };
       }
 
+      log.warn(`Failed to parse consensus response from ${agentId}; falling back to default values (satisfaction=5, ready=false)`);
     } catch (error) {
       log.warn(`Error parsing consensus response from ${agentId}:`, error);
     }
@@ -261,7 +295,65 @@ export class ConsensusCollector {
       hasAdditionalPoints,
       questionsForOthers,
       readyToMove,
-      reasoning
+      reasoning,
+      parseStatus: 'fallback',
+      isFallback: true
+    };
+  }
+
+  /**
+   * 途中で切れた JSON（max_tokens 打ち切り等）から主要フィールドを正規表現で救出する。
+   * satisfaction または readyToConclude/readyToMove のいずれかが取得できた場合のみ回復成功とみなす。
+   */
+  private recoverTruncatedJson(response: string, agentId: string): ConsensusIndicator | null {
+    // JSON オブジェクトの開始がない場合は対象外
+    if (!response.includes('{')) {
+      return null;
+    }
+
+    const satMatch = response.match(/"satisfaction"\s*:\s*(\d+(?:\.\d+)?)/);
+    const readyMatch = response.match(/"(?:readyToConclude|readyToMove)"\s*:\s*(true|false)/i);
+    const addMatch = response.match(/"(?:additionalPoints|anotherRoundValuable|hasAdditionalPoints)"\s*:\s*(true|false)/i);
+    const reasonMatch = response.match(/"reasoning"\s*:\s*"((?:[^"\\]|\\.)*)(?:"|$)/);
+    const questionsMatch = response.match(/"questions"\s*:\s*\[([^\]]*)/);
+
+    if (!satMatch && !readyMatch) {
+      return null;
+    }
+
+    const satisfactionLevel = satMatch
+      ? Math.min(10, Math.max(1, parseInt(satMatch[1], 10)))
+      : 5;
+    const readyToMove = readyMatch ? readyMatch[1].toLowerCase() === 'true' : false;
+    const hasAdditionalPoints = addMatch ? addMatch[1].toLowerCase() === 'true' : false;
+
+    let reasoning = '';
+    if (reasonMatch) {
+      reasoning = reasonMatch[1]
+        .replace(/\\n/g, '\n')
+        .replace(/\\"/g, '"')
+        .replace(/\\\\/g, '\\')
+        .trim();
+    }
+
+    const questionsForOthers: string[] = [];
+    if (questionsMatch) {
+      const itemRegex = /"((?:[^"\\]|\\.)+)"/g;
+      let m: RegExpExecArray | null;
+      while ((m = itemRegex.exec(questionsMatch[1])) !== null) {
+        questionsForOthers.push(m[1].replace(/\\"/g, '"').trim());
+      }
+    }
+
+    return {
+      agentId,
+      satisfactionLevel,
+      hasAdditionalPoints,
+      questionsForOthers,
+      readyToMove,
+      reasoning,
+      parseStatus: 'recovered',
+      isFallback: false
     };
   }
 }

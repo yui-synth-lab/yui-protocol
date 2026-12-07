@@ -43,10 +43,10 @@ export class StageSummarizer {
   constructor(options: StageSummarizerOptions = {}) {
     this.options = {
       maxTokens: 2000,
-      model: 'gemini-3-flash-preview',
-      provider: 'gemini',
       language: 'en', // デフォルトは英語
-      ...options
+      ...options,
+      model: options.model || process.env.STAGE_SUMMARIZER_MODEL || 'gemini-3-flash-preview',
+      provider: options.provider || process.env.STAGE_SUMMARIZER_PROVIDER || 'gemini'
     };
     this.aiExecutor = null as any; // Will be initialized in ensureAIExecutor
     this.interactionLogger = options.interactionLogger || new InteractionLogger();
@@ -162,8 +162,11 @@ export class StageSummarizer {
         throw new Error(`AI execution failed: ${result.error}`);
       }
 
+      const isMockResponse = this.isMockContent(result.content);
+
       // サマリーをパース
-      const summary = this.parseSummary(result.content, agents);
+      const parsed = this.parseSummaryWithStatus(result.content, agents);
+      const summary = parsed.summary;
 
       const finalSummary = {
         stage,
@@ -172,7 +175,7 @@ export class StageSummarizer {
         stageNumber
       };
 
-      // ログ出力（成功）
+      // ログ出力（モック応答は成功扱いせず error + isFallback として記録）
       if (sessionId) {
         await this.logInteraction(
           sessionId,
@@ -180,9 +183,13 @@ export class StageSummarizer {
           prompt,
           result.content,
           Date.now() - startTime,
-          'success',
-          undefined,
-          result.tokensUsed
+          isMockResponse ? 'error' : 'success',
+          isMockResponse ? 'Mock response returned instead of real LLM summary' : undefined,
+          result.tokensUsed,
+          {
+            isFallback: isMockResponse || parsed.usedFallback,
+            parseFailed: parsed.parseFailed
+          }
         );
       }
 
@@ -200,7 +207,9 @@ export class StageSummarizer {
           `Error occurred during stage summarization`,
           duration,
           'error',
-          errorMessage
+          errorMessage,
+          undefined,
+          { isFallback: true }
         );
       }
 
@@ -355,18 +364,33 @@ export class StageSummarizer {
     return stageNames[stage];
   }
 
+  private isMockContent(content: string): boolean {
+    return content.includes('Mock response') || content.includes('Please configure your AI implementation');
+  }
+
   private parseSummary(content: string, agents: Agent[]): { speaker: string; position: string }[] {
+    return this.parseSummaryWithStatus(content, agents).summary;
+  }
+
+  private parseSummaryWithStatus(
+    content: string,
+    agents: Agent[]
+  ): { summary: { speaker: string; position: string }[]; usedFallback: boolean; parseFailed: boolean } {
     const summary: { speaker: string; position: string }[] = [];
     const agentNames = agents.map(a => a.name);
     const processedAgents = new Set<string>(); // 重複を防ぐためのセット
 
     // モックレスポンスの場合の処理
-    if (content.includes('Mock response') || content.includes('Please configure your AI implementation')) {
+    if (this.isMockContent(content)) {
       // モックレスポンスの場合は、各エージェントに対してデフォルトのサマリーを生成
-      return agents.map(agent => ({
-        speaker: agent.name,
-        position: `モックレスポンス: ${agent.name}の視点から分析を行いました。`
-      }));
+      return {
+        summary: agents.map(agent => ({
+          speaker: agent.name,
+          position: `モックレスポンス: ${agent.name}の視点から分析を行いました。`
+        })),
+        usedFallback: true,
+        parseFailed: false
+      };
     }
 
     // 行ごとにパース
@@ -409,10 +433,14 @@ export class StageSummarizer {
     // パース結果が空の場合は、AIのレスポンスから情報を抽出してフォールバックサマリーを生成
     if (summary.length === 0) {
       console.warn(`[StageSummarizer] Failed to parse summary content: ${content.substring(0, 200)}...`);
-      return this.generateIntelligentFallbackSummary(content, agents);
+      return {
+        summary: this.generateIntelligentFallbackSummary(content, agents),
+        usedFallback: true,
+        parseFailed: true
+      };
     }
 
-    return summary;
+    return { summary, usedFallback: false, parseFailed: false };
   }
 
   /**
@@ -622,7 +650,8 @@ export class StageSummarizer {
     duration: number,
     status: 'success' | 'error' | 'timeout' = 'success',
     error?: string,
-    tokensUsed?: number
+    tokensUsed?: number,
+    flags?: { isFallback?: boolean; parseFailed?: boolean }
   ): Promise<void> {
     const log: SimplifiedInteractionLog = {
       id: `${sessionId}_${stage}_summarizer_${Date.now()}`,
@@ -638,7 +667,9 @@ export class StageSummarizer {
       error,
       provider: this.options.provider,
       model: this.options.model,
-      tokensUsed
+      tokensUsed,
+      isFallback: flags?.isFallback,
+      parseFailed: flags?.parseFailed
     };
 
     await this.interactionLogger.saveInteractionLog(log);
