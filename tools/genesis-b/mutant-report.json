@@ -1,0 +1,133 @@
+{
+  "head": "6aa6961f7d050a3ae3fff6f74a9ef08c3f0fbfb7",
+  "existingFiles": [
+    "tests/vote-parser-regex-first.test.ts",
+    "tests/integration-voting.test.ts",
+    "tests/vote-analysis.test.ts",
+    "tests/voting-analysis.test.ts",
+    "tests/voting-systems.test.ts",
+    "tests/router.test.ts",
+    "tests/compatibility-v1-v2.test.ts"
+  ],
+  "baseline": {
+    "existing": {
+      "kind": "pass",
+      "passed": 92,
+      "skipped": 1
+    },
+    "generated": {
+      "kind": "pass",
+      "passed": 89,
+      "skipped": 0,
+      "knownDefects": [
+        "analyze.json-unknown-blocks-resolution",
+        "break.sectionvsbody.mention-after",
+        "break.unknown.json",
+        "break.unknown.json-after-text"
+      ]
+    }
+  },
+  "mutants": [
+    {
+      "id": "M1",
+      "desc": "JSON 経路の自己投票チェック除去",
+      "existingCaught": false,
+      "existingFailedTests": [],
+      "generatedCaught": true,
+      "newFails": [
+        "break.self.json",
+        "break.self.json-upper",
+        "rule.json-numeric-target"
+      ]
+    },
+    {
+      "id": "M2",
+      "desc": "正規表現経路（投票節内の名前照合）の自己投票チェック除去",
+      "existingCaught": true,
+      "existingFailedTests": [
+        "analyzeVotesByRegex (M4 regex-first) excludes self-votes"
+      ],
+      "generatedCaught": true,
+      "newFails": [
+        "analyze.self-vote-blocks-resolution",
+        "break.self.json",
+        "break.self.json-upper",
+        "break.self.line-bold",
+        "break.self.line-en",
+        "break.self.line-ja",
+        "break.self.line-upper",
+        "rule.json-empty-target",
+        "rule.json-numeric-target",
+        "rule.malformed-json-alone"
+      ]
+    },
+    {
+      "id": "M3",
+      "desc": "JSON/正規表現の優先順位逆転（本文に正規表現形式の投票があれば JSON を無視）",
+      "existingCaught": false,
+      "existingFailedTests": [],
+      "generatedCaught": false,
+      "newFails": []
+    },
+    {
+      "id": "M4",
+      "desc": "ID 照合で大小文字を区別（JSON voterId と英語 ID パターン）",
+      "existingCaught": false,
+      "existingFailedTests": [],
+      "generatedCaught": false,
+      "newFails": []
+    },
+    {
+      "id": "M5",
+      "desc": "未知 ID を通す（解決失敗時に投票節の生 ID をそのまま採用）",
+      "existingCaught": false,
+      "existingFailedTests": [],
+      "generatedCaught": true,
+      "newFails": [
+        "analyze.unknown-blocks-resolution",
+        "break.unknown.agent-vote",
+        "break.unknown.line-en",
+        "break.unknown.line-ja"
+      ]
+    },
+    {
+      "id": "M6",
+      "desc": "直接表現（{id}に投票）で自分をスキップする処理を除去",
+      "existingCaught": true,
+      "existingFailedTests": [
+        "extractVoteDetails (comprehensive vote extraction) returns null for self-vote",
+        "extractVoteDetails (comprehensive vote extraction) excludes self-vote in natural language pattern",
+        "extractVoteDetails (comprehensive vote extraction) excludes self-vote in natural language pattern with 氏"
+      ],
+      "generatedCaught": true,
+      "newFails": [
+        "break.self.direct-id",
+        "break.self.direct-name"
+      ]
+    },
+    {
+      "id": "M7",
+      "desc": "JSON の voterId を見ず先頭エントリを自分の票とみなす",
+      "existingCaught": false,
+      "existingFailedTests": [],
+      "generatedCaught": true,
+      "newFails": [
+        "rule.json-picks-own-entry"
+      ]
+    },
+    {
+      "id": "M8",
+      "desc": "analyzeVotesByRegex の resolvedAll を every→some に",
+      "existingCaught": true,
+      "existingFailedTests": [
+        "analyzeVotesByRegex (M4 regex-first) does not claim resolution when a vote is unclear"
+      ],
+      "generatedCaught": true,
+      "newFails": [
+        "analyze.one-unclear",
+        "analyze.self-vote-blocks-resolution",
+        "analyze.unknown-blocks-resolution"
+      ]
+    }
+  ]
+}
