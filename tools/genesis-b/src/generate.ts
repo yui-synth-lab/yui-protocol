@@ -1,6 +1,7 @@
 // 入力生成器（決定的・LLM 不使用）。
 // 期待値は (a) 構成時に target が確定するシードからの引き継ぎ、(b) カタログの規則、のみで決める。
 // 現行コードの出力は期待値の決定に一切使わない。規則で決まらないケースは hold に回す。
+// ここの expected は「候補」。golden への採用は独立監査の台帳（audit/ledger.json）が決める（adoption.ts）。
 import type { Agent } from './types';
 
 export interface Case {
@@ -13,7 +14,7 @@ export interface Case {
   content?: string;
   responses?: Array<{ agentId: string; content: string }>;
   expected?: { votedAgent?: string | null; resolvedAll?: boolean; voted?: Array<string | null> };
-  hold?: string; // 設定されていれば保留キュー行き。expected は持たない
+  hold?: string; // 生成時点で保留と分かっているもの。expected は持たない
   parent?: string;
   transform?: string;
 }
@@ -98,15 +99,19 @@ export function generate(): Case[] {
     for (const form of ['line', 'direct-id', 'direct-name', 'json'] as Form[]) {
       if (voter === 'yui-000' && form === 'direct-id') continue; // 件数調整
       const seedId = `seed.${form}.${voter}->${target}`;
-      add({ id: seedId, kind: 'extract', klass: 'seed', inv: ['INV-07'], voter,
+      add({ id: seedId, kind: 'extract', klass: 'seed', inv: form === 'json' ? ['INV-05', 'INV-07'] : ['INV-07'], voter,
         content: render(form, voter, target, BASE), expected: { votedAgent: target } });
       // 変換の全組み合わせは多すぎるので、ペアごとに決定的に間引く（形式×変換の巡回）
       const ts = transformsFor(form);
       ts.forEach(([name, patch], i) => {
         if (voter !== 'eiro-001' && i % 2 === 1) return; // 件数調整（決定的。先頭ペアのみ全変換）
+        // JSON の前後に本文を足しても解析対象になる、という契約は無い（VOTE_ANALYSIS_PROMPT は JSON 配列のみを要求）→ 保留
+        const verdict = form === 'json'
+          ? { hold: 'J3レビュー: JSON に本文を足した入力を解析対象とする規則の出典が無い（VOTE_ANALYSIS_PROMPT:130 は JSON のみを要求）' }
+          : { expected: { votedAgent: target } };
         add({ id: `pres.${form}.${voter}->${target}.${name}`, kind: 'extract', klass: 'preserve', inv: ['INV-07'],
           voter, content: render(form, voter, target, { ...BASE, ...patch }),
-          expected: { votedAgent: target }, parent: seedId, transform: name });
+          ...verdict, parent: seedId, transform: name });
       });
     }
   }
@@ -168,10 +173,10 @@ export function generate(): Case[] {
     content: JSON.stringify([{ voterId: V, targetId: 'hekito-001', reason: 'b' }, { voterId: 'kanshi-001', targetId: 'yui-000', reason: 'a' }]),
     expected: { votedAgent: 'hekito-001' } });
   // JSON voterId の大小文字非区別は VOTE_ANALYSIS_PROMPT:128「Use the exact agent IDs as provided」および既存実装 stage-summarizer.ts(大小文字区別)と整合せず、既存テストにも根拠がないため独立監査 J2 で保留へ移動
-  add({ id: 'rule.json-voterid-uppercase', kind: 'extract', klass: 'rule', inv: ['INV-06', 'INV-05'], voter: V,
+  add({ id: 'rule.json-voterid-uppercase', kind: 'extract', klass: 'rule', inv: ['INV-05'], voter: V,
     content: JSON.stringify([{ voterId: 'EIRO-001', targetId: 'hekito-001', reason: 'b' }]),
     hold: 'J2独立監査: JSON voterId の大小文字非区別は仕様(VOTE_ANALYSIS_PROMPT:128 exact IDs)・既存テストに根拠がなく、vote-parser.ts 実装由来のため保留' });
-  add({ id: 'rule.json-voterid-uppercase-2', kind: 'extract', klass: 'rule', inv: ['INV-06', 'INV-05'], voter: V,
+  add({ id: 'rule.json-voterid-uppercase-2', kind: 'extract', klass: 'rule', inv: ['INV-05'], voter: V,
     content: JSON.stringify([{ voterId: 'EIRO-001', targetId: 'yoga-001', reason: 'b' }]),
     hold: 'J2独立監査: JSON voterId の大小文字非区別は仕様(VOTE_ANALYSIS_PROMPT:128 exact IDs)・既存テストに根拠がなく、vote-parser.ts 実装由来のため保留' });
   add({ id: 'rule.line-target-uppercase', kind: 'extract', klass: 'rule', inv: ['INV-06'], voter: V,
@@ -218,6 +223,7 @@ export function generate(): Case[] {
   add({ id: 'analyze.self-vote-blocks-resolution', kind: 'analyze', klass: 'rule', inv: ['INV-11', 'INV-01'], voter: '',
     responses: [mk('yui-000', '投票: eiro-001\n理由: x'), mk('eiro-001', '投票: eiro-001\n理由: 自分')],
     expected: { resolvedAll: false, voted: ['eiro-001', null] } });
+  // ID 名の "ids-preserved" は監査台帳のキーとして残す。agentId 保持は独立した契約が無いため検査しない（INV-12）
   add({ id: 'analyze.order-and-ids-preserved', kind: 'analyze', klass: 'rule', inv: ['INV-12'], voter: '',
     responses: [mk('yoga-001', '投票: yui-000\n理由: x'), mk('hekito-001', 'Vote: kanshi-001\nReason: y'), mk('eiro-001', '陽雅さんに投票します。')],
     expected: { resolvedAll: true, voted: ['yui-000', 'kanshi-001', 'yoga-001'] } });
@@ -229,12 +235,12 @@ export function generate(): Case[] {
     expected: { resolvedAll: false, voted: [null] } });
 
   // --- parseVotes ---
-  const parse = (id: string, v: string, content: string, exp: string | null, inv = ['INV-14']) =>
-    add({ id: `parse.${id}`, kind: 'parse', klass: 'rule', inv, voter: v, content, expected: { votedAgent: exp } });
+  const parse = (id: string, v: string, content: string, exp: string | null) =>
+    add({ id: `parse.${id}`, kind: 'parse', klass: 'rule', inv: ['INV-14'], voter: v, content, expected: { votedAgent: exp } });
   parse('self-ja', 'eiro-001', '投票: eiro-001\n理由: x', null);
   parse('self-en', 'eiro-001', 'Vote: eiro-001', null);
-  parse('other-ja', 'eiro-001', '投票: hekito-001\n理由: x', 'hekito-001', ['INV-07']);
-  parse('none', 'eiro-001', '特になし', null, ['INV-08']);
+  parse('other-ja', 'eiro-001', '投票: hekito-001\n理由: x', 'hekito-001');
+  parse('none', 'eiro-001', '特になし', null);
 
   return cases;
 }

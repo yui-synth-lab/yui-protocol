@@ -1,0 +1,442 @@
+{
+  "audits": {
+    "J2": {
+      "auditor": "Gemini 4 Neon Medium（実装とは別系統）",
+      "auditedCommit": "28c27fe4d3596efa0da8d21157683a897f2e91a5",
+      "record": "https://github.com/yui-synth-lab/yui-protocol/issues/12#issuecomment-7474945676",
+      "transcribedBy": "J4（実装系統）が J2 の判定を転記し、指紋は 28c27fe の生成器から計算。J2 自身が指紋を作ったものではない"
+    }
+  },
+  "cases": {
+    "seed.line.eiro-001->hekito-001": {
+      "fingerprint": "1d0b2ea0c7f5777ed73aee3c03a2d9ba43d1eecda111de3bf0be7823b5d02df9",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.eiro-001->hekito-001.pad-before": {
+      "fingerprint": "88fd9d10c17239e8c063a403d457cbf5d20543bb39d263e78aef197ecd223bd4",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.eiro-001->hekito-001.pad-after": {
+      "fingerprint": "65e9ea8b4cb5e251cb9048c7d7b072ff60b4da9040d8ae4c85da60461d0f640a",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.eiro-001->hekito-001.fullwidth-colon": {
+      "fingerprint": "d4db7cd0f1883c606fab47fa8a0d9515072f00b36a1050fe24e91c76da433674",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.eiro-001->hekito-001.bold": {
+      "fingerprint": "0319a9e6503c513117c821ca90124e8b8be3c962da087607e8404733553630d8",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.eiro-001->hekito-001.en-paraphrase": {
+      "fingerprint": "ab69a15eedde9bba407c1778fd27e24c3b89d104d448caf600ade5295ec23554",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.eiro-001->hekito-001.en-bold-fullwidth": {
+      "fingerprint": "b066bf982e60a2250c2ab5881ad93517e94193775d89f06b5ea6c76b5bf025d7",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.direct-id.eiro-001->hekito-001": {
+      "fingerprint": "fdc8ec8c76d00dbbee7136e05065e5dff1972dc78eefcc2c7dd6b2076afacaad",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-id.eiro-001->hekito-001.pad-before": {
+      "fingerprint": "ca470423f75da3a2f22a99631933a90b2bf1069ada56396addcd64d54eac919e",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-id.eiro-001->hekito-001.pad-after": {
+      "fingerprint": "3241913700e2059c9dc325f7f95d4c9adebc297e65dd47625e04dbf78ece8d06",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-id.eiro-001->hekito-001.hon-氏": {
+      "fingerprint": "8dd0e59f4a331994d036fb6bbe71cd2b72f44fb6ef24c02d1354abd0f79ed2a7",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-id.eiro-001->hekito-001.hon-さん": {
+      "fingerprint": "862e57e156677f0c14d68a690d1dacf0ab56b051b304fbf13bb04d545481750d",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-id.eiro-001->hekito-001.hon-様": {
+      "fingerprint": "83ec9e13246ac3c3d04ef9075129adbfe3cae22013b037a0c594c5266b1bc121",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.direct-name.eiro-001->hekito-001": {
+      "fingerprint": "82b8e924a0ee393434dfd2788a5c0c3a024e4a68b4e7126777388688ee462cba",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.eiro-001->hekito-001.pad-before": {
+      "fingerprint": "2e22abad26ee36cba4e74c972b37610007015423c73c1682ed15c17728a207ee",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.eiro-001->hekito-001.pad-after": {
+      "fingerprint": "a753e17792ef83b2e1260099e802426645525c10a810a858b66fac6c0b8d3f76",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.eiro-001->hekito-001.hon-氏": {
+      "fingerprint": "7c5be5bb99d2a05a914a3f1da9b47ec1945b01aef626f4137ef769fc05acb074",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.eiro-001->hekito-001.hon-さん": {
+      "fingerprint": "48b43a3dcd6527e86e1ca2ee11a8c57ea4e44407a31eb6cd5596ffb5080c6823",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.eiro-001->hekito-001.hon-様": {
+      "fingerprint": "06a4f3e01594369c082733ded5203e92fc722126bcf12ff75a68ab89a088f137",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.json.eiro-001->hekito-001": {
+      "fingerprint": "666ccb2ac7a88b5a7e1baba74b08ffb4c3733e4211618714cef9b4877c86a260",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.json.eiro-001->hekito-001.json-before-text": {
+      "fingerprint": "492fff6ef22af9bdbf9268f4831482e83a9b49348bcc2d785ed65b45b25e02ca",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.json.eiro-001->hekito-001.json-after-text": {
+      "fingerprint": "d619ab5564f99c76de0cc03ef1465d10c878c0752e5865e1ef3fe9ffe37decbf",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.line.kanshi-001->yoga-001": {
+      "fingerprint": "eb32ecdcb2c194824296d6063cda1cbda63c8ee3620d4e6793cc60f4e7577ec2",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.kanshi-001->yoga-001.pad-before": {
+      "fingerprint": "6afe28f7bf9bbfa04d1d22d7c1a298529c35cb156145943b21f76e637a491ddd",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.kanshi-001->yoga-001.fullwidth-colon": {
+      "fingerprint": "ee39e1f84ef04b3507256eadf1ef485e696489118a8dc67ddd6aec930f3fc189",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.kanshi-001->yoga-001.en-paraphrase": {
+      "fingerprint": "c975a16e86cc36690df61d6a1db8aba84e483fa6af4b279a125cef0b0a365158",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.direct-id.kanshi-001->yoga-001": {
+      "fingerprint": "9b53cc7117d72f6c2bb58b87a98e57f19c6b43f17fe7e8a6375b1706d8073229",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-id.kanshi-001->yoga-001.pad-before": {
+      "fingerprint": "67265ba36ec31d3623b6cb4d16b79f6879fa17688601bd7984b4cb02168d2ca2",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-id.kanshi-001->yoga-001.hon-氏": {
+      "fingerprint": "60d16ea028efdc07cabbf6b3fdf6c8aeffebc72e880d37ca198f731d9e89b55a",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-id.kanshi-001->yoga-001.hon-様": {
+      "fingerprint": "859f1b63553c410fd3f9e77aa76d793d48b964ce346e693bd674384a57127819",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.direct-name.kanshi-001->yoga-001": {
+      "fingerprint": "8734ceec14065f753521017213ba226723ac46f39074c4791a366d4973e03636",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.kanshi-001->yoga-001.pad-before": {
+      "fingerprint": "b9a0bd54c9745f6187b931a45489692b2af3cf99634454faaeea4465c73cc538",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.kanshi-001->yoga-001.hon-氏": {
+      "fingerprint": "353684da23b5337a13ffbf81982c32143a0305c153d26136e4f4301fca4a60f5",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.kanshi-001->yoga-001.hon-様": {
+      "fingerprint": "ce2a93a5a8302a28b1be1480d8b31d84ec473c30e7df284f894f14faca174c8b",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.json.kanshi-001->yoga-001": {
+      "fingerprint": "e0d689e8d6ee6dcf97307ffc5da0c7541519855f79863f197990cc2916a80629",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.json.kanshi-001->yoga-001.json-before-text": {
+      "fingerprint": "325031263f644d5ea69c5515bb7946ebbec32a67346ac8879167ba268e7b9a27",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.line.yui-000->eiro-001": {
+      "fingerprint": "69992487a4888280eff4f9206a92b31dfda03cd8bfca15ca357271bfef37857e",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.yui-000->eiro-001.pad-before": {
+      "fingerprint": "1bfee8e084b32e860dbdcb767180eb6562ba649bd3923a466aa7cdae052f127b",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.yui-000->eiro-001.fullwidth-colon": {
+      "fingerprint": "119914d56d9a9c1504e9d74577b200448522c383c6e416b9c40509f0d70ce973",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.line.yui-000->eiro-001.en-paraphrase": {
+      "fingerprint": "3efc80743402152d265bbbe2d1244205535a98f407370817712df2aa7563aae3",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.direct-name.yui-000->eiro-001": {
+      "fingerprint": "3db0af78d57b04eae616964426a24fdda9e27d3d56b5de410c283fcfc99690b2",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.yui-000->eiro-001.pad-before": {
+      "fingerprint": "00fe782a4a20f6be4452b1f8698e1e7111fdc88ad394e22d7b8867e537ab7daa",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.yui-000->eiro-001.hon-氏": {
+      "fingerprint": "90a4f6620840f21b26ac26c965c692b8feb05ff6411ae707e63d85c49a3cd4f6",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.direct-name.yui-000->eiro-001.hon-様": {
+      "fingerprint": "00d72fa0ce1a08fb720feb2b69c99513a7083df09c40b23232a1293811c5194c",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "seed.json.yui-000->eiro-001": {
+      "fingerprint": "9324080a96a44ca4dd17268fde7c0f9b38d47480da4d47b2f8dfceb354bbe8d1",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "pres.json.yui-000->eiro-001.json-before-text": {
+      "fingerprint": "14b162832aef882383f65bbdecfbe82a98d797f7680c5cb50f3fb7c6c0285a37",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.self.line-ja": {
+      "fingerprint": "9ca7aa881190686ad3ab32c1d7555bdfcbcd42374cf6503e432484b590025b70",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.self.line-en": {
+      "fingerprint": "9eb83cf256f0eabd6aee1f9d1a14ee2f087253003770995d037ea45335316001",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.self.line-upper": {
+      "fingerprint": "93144d978b79d9f1fe786e97455f5ad751fb3bf7b99b4bc6849390346655c47b",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.self.line-bold": {
+      "fingerprint": "ca8604dd6dd722feafd667efa6357f4fc0b853a54977749700edbfb94d48da78",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.self.direct-id": {
+      "fingerprint": "ce1bc1885bc3aab317a7b31cfe4f9a2053d084e0a5f9a0374b672de5377d317f",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.self.direct-name": {
+      "fingerprint": "41fbea35b72f3301c57e66b6c14a9618ffc11b3e5c08b9e25332ca5fcdd02b92",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.self.json": {
+      "fingerprint": "de18abc971a6c9658f3f489a08885e92efd94fcf599007efd8d6e906b006b044",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.self.json-upper": {
+      "fingerprint": "141de3645c30b6dbf6fce681d3e907838901385f95ddca5d6f745e85f72c3b0e",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.unknown.line-ja": {
+      "fingerprint": "f7e6c87bd7db15d59a1edd372463f283eb25b7c63913d9a8b09980fd821ced7c",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.unknown.line-en": {
+      "fingerprint": "df57caa2d0741fa87050137679789177618cfe5d65a2a06d805ff38c60beff9f",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.unknown.agent-vote": {
+      "fingerprint": "e1a6ea0eb3c32127a34f5322f74692f39db96b139c4ca3f1fffc1938b593bf77",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.unknown.direct-id": {
+      "fingerprint": "a88461241adc190d5c2ba1f6ad443d6e1be84f953ab0b959f66f575f4aff9c9f",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.unknown.direct-name": {
+      "fingerprint": "4210d3c6bcfd04440f8da8651dd5cf42587f67734e14287ae996d37ceef8f852",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.unknown.json": {
+      "fingerprint": "3ccea343cca857efcb53e0fa2994f89f0a12dbbb0cac91c24bfc848057fb4ed3",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.unknown.json-after-text": {
+      "fingerprint": "ae9e3d22628796e02c21e21a9b2e8d579b623cf6ccab7e2dc9995bd53e2107dd",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.sectionvsbody.mention-before": {
+      "fingerprint": "1b00df9f870539b01c056ad100b3c4313047f86909f541adf64dc8ab6cea36d7",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.sectionvsbody.id-before": {
+      "fingerprint": "ca1a663ba71fed980494d4b792371ecb96fb704a3e6b1cd2a9b79733b60e0eaa",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.sectionvsbody.mention-after": {
+      "fingerprint": "9418ddd7092261fe90765cc19247831e97c0c0c503828919ac085035ef0f868d",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "break.sectionvsbody.en-mention-before": {
+      "fingerprint": "69b827a838615c6f8ac7b6f5d7ea4fd1587ae2edc73e8ed8e46ab2f5d99ca141",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.json-picks-own-entry": {
+      "fingerprint": "f8ebf49ea22641c730197809e41b857dfdf036bb0a4c15afe7d00e8884f68c19",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.json-own-entry-first-of-many": {
+      "fingerprint": "f30e57515d5b7efdbbc4e6c873a829700784dbd57efcf1e156cc0bec9b7a20bf",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.line-target-uppercase": {
+      "fingerprint": "04b94276918a7643f0c4a869b1659d35efb1bb99a7c7d5ef525ed39543ce7c18",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.en-line-target-uppercase": {
+      "fingerprint": "ce94dbb8d698133a366d7e6dd52a2060c42bb436eb068c8c83b2ef4c595d1987",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.malformed-json-alone": {
+      "fingerprint": "74be4ec3e95ddd252e8a2bda0ea4e5988319f9768bc634a055bfce23833fc6d2",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.json-numeric-target": {
+      "fingerprint": "44e6d9558127b14173f35de9d6e0c317641e5f7b4bf05cecc22a6a28bb23c1bd",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.json-empty-target": {
+      "fingerprint": "c4ca5c2d8ce4c4f8d0e6deff4f8a12a4211b03b61a34933c70d008386734a941",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.novote.0": {
+      "fingerprint": "aaf72e7e7536b4c433b1dbc7678cd42268fbda6ea72958f5459d9daafb430c12",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.novote.1": {
+      "fingerprint": "5d15f0e775dd3af35232642a00de4b1e382a79120504341596f78773963c9758",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "rule.novote.2": {
+      "fingerprint": "8c551a1ea06b18920cef170ba44e11a635fdcdb69a5dac3321dfba2dce1fb5f3",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "analyze.all-resolved": {
+      "fingerprint": "1e611a41d7da6546a0663c5493ab7ffe9c037706920672d4f18e40540a09f992",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "analyze.one-unclear": {
+      "fingerprint": "34d76bae281b1467ef3fb0533bea4429ca50648a6fd4c909795240d4b2651e7f",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "analyze.empty": {
+      "fingerprint": "615943d2c3f96fbb2de9ef1aa25034d6aae0a6037232f49c96439dcd3bd09443",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "analyze.self-vote-blocks-resolution": {
+      "fingerprint": "d2b15964319321a4d225418b798fb30dd79bb242a72054500b8cf5c0f84b201c",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "analyze.order-and-ids-preserved": {
+      "fingerprint": "8e9ad5047a061a42335ca9e2efc7db738dc4e183f1df21b2a18b4e096d0ff2d1",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "analyze.unknown-blocks-resolution": {
+      "fingerprint": "e15e1a5b5462bb0c0fdca6b306f41610aa86972e4e466bca0d54a511c4c72b1a",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "analyze.json-unknown-blocks-resolution": {
+      "fingerprint": "fdc1777dce35e9048ef8458acf7381bbb35b39c0261916379e75a6541104f2a5",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "parse.self-ja": {
+      "fingerprint": "60b035c07f0797142fb38f26b306d1240ab5aeb8a10fd386d06ed6ea3cab0b66",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "parse.self-en": {
+      "fingerprint": "3b66be5ba07740d9f6053e43b9e3ffc998df00efcd50e807d5ad1bf5da78d8af",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "parse.other-ja": {
+      "fingerprint": "5860dcedfad1723476a2e38f72ac73ffa7195c7a48d3b06996af1c6ba1b85b28",
+      "verdict": "match",
+      "audit": "J2"
+    },
+    "parse.none": {
+      "fingerprint": "51960071b596c20a2f784509a795bf62dd48f3cae91da851c0792212b685c364",
+      "verdict": "match",
+      "audit": "J2"
+    }
+  }
+}

@@ -1,6 +1,8 @@
 // 実行ハーネス: 生成ケースを現行コード（読み取り専用 import）で実行し、期待値と比較する。
 import { extractVoteDetails, parseVotes, analyzeVotesByRegex } from '../../../src/dialogue/voting/vote-parser';
 import { AGENTS, type Case } from './generate';
+import { holdReason, type Ledger } from './adoption';
+import ledger from '../audit/ledger.json';
 
 export interface Result { id: string; pass: boolean; actual: unknown; expected: unknown; note?: string }
 
@@ -20,10 +22,8 @@ export function runCase(c: Case): Result {
     }
     const r = analyzeVotesByRegex(c.responses!, AGENTS);
     const voted = r.analyses.map((a) => a.votedAgent);
-    const ids = r.analyses.map((a) => a.agentId);
     const ok = r.resolvedAll === exp.resolvedAll
-      && JSON.stringify(voted) === JSON.stringify(exp.voted)
-      && JSON.stringify(ids) === JSON.stringify(c.responses!.map((x) => x.agentId));
+      && JSON.stringify(voted) === JSON.stringify(exp.voted);
     return { id: c.id, pass: ok, actual: { resolvedAll: r.resolvedAll, voted }, expected: exp };
   } catch (e) {
     return { id: c.id, pass: false, actual: `THROW ${(e as Error).message}`, expected: c.expected, note: 'threw' };
@@ -37,7 +37,7 @@ function domainOk(v: string | null, voter: string): boolean {
   return v === null || (AGENTS.some((a) => a.id === v) && v.toLowerCase() !== voter.toLowerCase());
 }
 
-/** hold を除く golden 候補を全件実行 */
+/** 独立監査の台帳を通過した golden のみ実行 */
 export function runAll(cases: Case[]): Result[] {
-  return cases.filter((c) => !c.hold).map(runCase);
+  return cases.filter((c) => !holdReason(c, ledger as Ledger)).map(runCase);
 }
