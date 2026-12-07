@@ -38,8 +38,32 @@ const DEFAULT_RAG_CONFIG: RAGConfig = {
 
 let cachedConfig: RAGConfig | null = null;
 
+function applyRAGEnvOverrides(config: RAGConfig): RAGConfig {
+  const result: RAGConfig = {
+    ...config,
+    vectorStore: { ...config.vectorStore }
+  };
+
+  const envEnabled = process.env.RAG_ENABLED?.trim().toLowerCase();
+  if (envEnabled === 'true') result.enabled = true;
+  else if (envEnabled === 'false') result.enabled = false;
+
+  if (process.env.RAG_VECTOR_STORE_PATH?.trim()) {
+    result.vectorStore.storePath = process.env.RAG_VECTOR_STORE_PATH.trim();
+  }
+  const envProvider = process.env.RAG_EMBEDDING_PROVIDER?.trim();
+  if (envProvider === 'openai' || envProvider === 'local') {
+    result.vectorStore.embeddingProvider = envProvider;
+  }
+  if (process.env.RAG_EMBEDDING_MODEL?.trim()) {
+    result.vectorStore.embeddingModel = process.env.RAG_EMBEDDING_MODEL.trim();
+  }
+
+  return result;
+}
+
 /**
- * Load RAG configuration from file
+ * Load RAG configuration from file (with environment variable overrides)
  */
 export function loadRAGConfig(): RAGConfig {
   if (cachedConfig) {
@@ -54,7 +78,7 @@ export function loadRAGConfig(): RAGConfig {
       const loadedConfig = JSON.parse(configData);
 
       // Merge with default config
-      cachedConfig = {
+      const merged: RAGConfig = {
         ...DEFAULT_RAG_CONFIG,
         ...loadedConfig,
         vectorStore: {
@@ -75,20 +99,30 @@ export function loadRAGConfig(): RAGConfig {
         }
       };
 
-      console.log('[RAGConfig] Loaded RAG configuration from:', configPath);
-      console.log('[RAGConfig] RAG enabled:', cachedConfig!.enabled);
+      cachedConfig = applyRAGEnvOverrides(merged);
 
-      return cachedConfig!;
+      console.log('[RAGConfig] Loaded RAG configuration from:', configPath);
+      console.log('[RAGConfig] RAG enabled:', cachedConfig.enabled);
+
+      return cachedConfig;
     } else {
       console.warn('[RAGConfig] Config file not found, using default configuration');
-      cachedConfig = DEFAULT_RAG_CONFIG;
+      cachedConfig = applyRAGEnvOverrides(DEFAULT_RAG_CONFIG);
       return cachedConfig;
     }
   } catch (error) {
     console.error('[RAGConfig] Failed to load configuration:', error);
-    cachedConfig = DEFAULT_RAG_CONFIG;
+    cachedConfig = applyRAGEnvOverrides(DEFAULT_RAG_CONFIG);
     return cachedConfig;
   }
+}
+
+/**
+ * Force-reload RAG configuration from file and environment variables
+ */
+export function reloadRAGConfig(): RAGConfig {
+  cachedConfig = null;
+  return loadRAGConfig();
 }
 
 /**
