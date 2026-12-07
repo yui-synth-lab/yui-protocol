@@ -30,6 +30,9 @@ export function holdReason(c: Case, ledger: Ledger): string | null {
   if (!c.expected) return '期待値なし';
   const e = ledger.cases[c.id];
   if (!e) return '未監査';
+  if (!e.audit || !ledger.audits || !Object.hasOwn(ledger.audits, e.audit) || !ledger.audits[e.audit]) {
+    return '対応する監査記録なし';
+  }
   if (e.fingerprint !== fingerprint(c)) return '監査後に入力または期待値が変更された';
   if (e.verdict !== 'match') return '独立監査の導出と食い違い';
   return null;

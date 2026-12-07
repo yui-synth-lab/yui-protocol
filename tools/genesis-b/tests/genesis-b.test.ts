@@ -63,6 +63,17 @@ describe('Genesis B: adoption requires an independent audit', () => {
     const disputed: Ledger = { ...ledger, cases: { [golden.id]: { ...ledger.cases[golden.id], verdict: 'mismatch' } } };
     expect(holdReason(golden, disputed)).toBe('独立監査の導出と食い違い');
   });
+  it('holds a candidate when the audit record is missing from ledger.audits', () => {
+    const emptyAudits: Ledger = { ...ledger, audits: {} };
+    expect(holdReason(golden, emptyAudits)).toBe('対応する監査記録なし');
+  });
+  it('holds a candidate when entry.audit references a nonexistent audit key', () => {
+    const brokenRef: Ledger = {
+      ...ledger,
+      cases: { ...ledger.cases, [golden.id]: { ...ledger.cases[golden.id], audit: 'nonexistent-audit' } },
+    };
+    expect(holdReason(golden, brokenRef)).toBe('対応する監査記録なし');
+  });
   it('every case not held at generation time has passed the audit', () => {
     expect(held.filter((c) => !c.hold).map((c) => c.id)).toEqual([]);
   });
