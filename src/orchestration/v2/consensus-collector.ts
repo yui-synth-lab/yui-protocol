@@ -96,7 +96,9 @@ export class ConsensusCollector {
               hasAdditionalPoints: avgHasAdditionalPoints > 0.5, // 過半数が追加ポイントありなら true
               questionsForOthers: [],
               readyToMove: false, // 継続を仮定（過半数が継続票のため）
-              reasoning: `Early exit - estimated based on ${actualResponses.length} actual responses (avg satisfaction: ${avgSatisfaction.toFixed(1)})`
+              reasoning: `Early exit - estimated based on ${actualResponses.length} actual responses (avg satisfaction: ${avgSatisfaction.toFixed(1)})`,
+              parseStatus: 'estimated',
+              isFallback: true
             });
           }
           break;
@@ -166,21 +168,83 @@ export class ConsensusCollector {
         try {
           const parsed = JSON.parse(jsonMatch[0]);
           const json = Array.isArray(parsed) ? parsed[0] : parsed;
-          if (json && typeof json === 'object') {
-            if (json.satisfaction !== undefined && !Number.isNaN(Number(json.satisfaction))) {
-              satisfactionLevel = Math.min(10, Math.max(1, parseInt(String(json.satisfaction), 10)));
+          if (json && typeof json === 'object' && !Array.isArray(json)) {
+            const parseStrictBoolean = (val: unknown): boolean | null =>
+              typeof val === 'boolean' ? val : null;
+
+            const parseStrictSatisfaction = (val: unknown): number | null => {
+              if (typeof val === 'number') {
+                return Number.isFinite(val) ? Math.min(10, Math.max(1, Math.round(val))) : null;
+              }
+              if (typeof val === 'string') {
+                const trimmed = val.trim();
+                if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
+                const num = Number(trimmed);
+                return Number.isFinite(num) ? Math.min(10, Math.max(1, Math.round(num))) : null;
+              }
+              return null;
+            };
+
+            let hasInvalidField = false;
+            let hasValidVoteSignal = false;
+
+            if (json.satisfaction !== undefined) {
+              const parsedSatisfaction = parseStrictSatisfaction(json.satisfaction);
+              if (parsedSatisfaction === null) {
+                hasInvalidField = true;
+              } else {
+                satisfactionLevel = parsedSatisfaction;
+                hasValidVoteSignal = true;
+              }
             }
 
-            if (json.readyToConclude !== undefined) readyToMove = Boolean(json.readyToConclude);
-            else if (json.readyToMove !== undefined) readyToMove = Boolean(json.readyToMove);
+            const rawReady = json.readyToConclude !== undefined ? json.readyToConclude : json.readyToMove;
+            if (rawReady !== undefined) {
+              const parsedReady = parseStrictBoolean(rawReady);
+              if (parsedReady === null) {
+                hasInvalidField = true;
+              } else {
+                readyToMove = parsedReady;
+                hasValidVoteSignal = true;
+              }
+            }
 
-            if (json.additionalPoints !== undefined) hasAdditionalPoints = Boolean(json.additionalPoints);
-            else if (json.anotherRoundValuable !== undefined) hasAdditionalPoints = Boolean(json.anotherRoundValuable);
-            else if (json.hasAdditionalPoints !== undefined) hasAdditionalPoints = Boolean(json.hasAdditionalPoints);
+            const rawAdditional =
+              json.additionalPoints !== undefined
+                ? json.additionalPoints
+                : json.anotherRoundValuable !== undefined
+                  ? json.anotherRoundValuable
+                  : json.hasAdditionalPoints;
+            if (rawAdditional !== undefined) {
+              const parsedAdditional = parseStrictBoolean(rawAdditional);
+              if (parsedAdditional === null) {
+                hasInvalidField = true;
+              } else {
+                hasAdditionalPoints = parsedAdditional;
+              }
+            }
 
-            if (json.questions && Array.isArray(json.questions)) questionsForOthers = json.questions;
+            if (json.questions && Array.isArray(json.questions)) {
+              questionsForOthers = json.questions.map((q: unknown) => String(q));
+            }
 
             if (json.reasoning) reasoning = String(json.reasoning);
+
+            if (hasInvalidField || !hasValidVoteSignal) {
+              log.warn(
+                `Invalid consensus JSON payload for ${agentId} (hasInvalidField=${hasInvalidField}, hasValidVoteSignal=${hasValidVoteSignal}), marking as fallback`
+              );
+              return {
+                agentId,
+                satisfactionLevel: 5,
+                hasAdditionalPoints: false,
+                questionsForOthers: [],
+                readyToMove: false,
+                reasoning: reasoning || 'Invalid consensus JSON fields; treated as fallback',
+                parseStatus: 'fallback',
+                isFallback: true
+              };
+            }
 
             return {
               agentId,

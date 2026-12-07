@@ -125,77 +125,96 @@ export class VectorStore {
           options.filters.dateRange
         )
       );
-      const fetchLimit = hasFilters ? Math.max(topK * 4, 20) : topK + 1;
       const distanceType: 'cosine' | 'dot' | 'l2' = this.config.distanceMetric === 'euclidean'
         ? 'l2'
         : (this.config.distanceMetric ?? 'cosine');
 
-      // Perform vector search using @lancedb/lancedb API
-      const results = await this.table
-        .vectorSearch(queryVector)
-        .distanceType(distanceType)
-        .limit(fetchLimit)
-        .toArray();
+      const totalRows = hasFilters ? await this.table.countRows() : 0;
+      const initialLimit = hasFilters
+        ? Math.min(Math.max(totalRows, 1), Math.max(topK * 4, 20))
+        : topK + 1;
 
-      // Convert to RetrievalResult format, apply metadata & minScore filters
-      const retrievalResults: RetrievalResult[] = [];
-      for (const result of results as any[]) {
-        if (result.id === 'init') continue;
+      const filterRows = (rawResults: any[]): RetrievalResult[] => {
+        const matched: RetrievalResult[] = [];
+        for (const result of rawResults) {
+          if (result.id === 'init') continue;
 
-        const metadata = typeof result.metadata === 'string'
-          ? JSON.parse(result.metadata)
-          : (result.metadata || {});
+          const metadata = typeof result.metadata === 'string'
+            ? JSON.parse(result.metadata)
+            : (result.metadata || {});
 
-        if (options.filters) {
-          if (
-            options.filters.sourceType &&
-            options.filters.sourceType.length > 0 &&
-            !options.filters.sourceType.includes(metadata.sourceType)
-          ) {
-            continue;
-          }
-          if (options.filters.agentId && metadata.agentId !== options.filters.agentId) {
-            continue;
-          }
-          if (options.filters.sessionId && metadata.sessionId !== options.filters.sessionId) {
-            continue;
-          }
-          if (options.filters.dateRange) {
-            const created = new Date(metadata.createdAt).getTime();
+          if (options.filters) {
             if (
-              created < options.filters.dateRange.start.getTime() ||
-              created > options.filters.dateRange.end.getTime()
+              options.filters.sourceType &&
+              options.filters.sourceType.length > 0 &&
+              !options.filters.sourceType.includes(metadata.sourceType)
             ) {
               continue;
             }
+            if (options.filters.agentId && metadata.agentId !== options.filters.agentId) {
+              continue;
+            }
+            if (options.filters.sessionId && metadata.sessionId !== options.filters.sessionId) {
+              continue;
+            }
+            if (options.filters.dateRange) {
+              const created = new Date(metadata.createdAt).getTime();
+              if (
+                created < options.filters.dateRange.start.getTime() ||
+                created > options.filters.dateRange.end.getTime()
+              ) {
+                continue;
+              }
+            }
+          }
+
+          const score = this.convertDistanceToScore(Number(result._distance ?? 0));
+          if (options.minScore !== undefined && score < options.minScore) {
+            continue;
+          }
+
+          matched.push({
+            chunk: {
+              id: result.id,
+              content: result.text,
+              metadata: {
+                ...metadata,
+                createdAt: new Date(metadata.createdAt),
+                updatedAt: metadata.updatedAt ? new Date(metadata.updatedAt) : undefined
+              },
+              chunkIndex: metadata.chunkIndex,
+              totalChunks: metadata.totalChunks,
+              embedding: result.vector ? Array.from(result.vector) : undefined
+            },
+            score,
+            relevance: score
+          });
+
+          if (matched.length >= topK) {
+            break;
           }
         }
+        return matched;
+      };
 
-        const score = this.convertDistanceToScore(Number(result._distance ?? 0));
-        if (options.minScore !== undefined && score < options.minScore) {
-          continue;
-        }
+      // Perform vector search using @lancedb/lancedb API
+      let results = await this.table
+        .vectorSearch(queryVector)
+        .distanceType(distanceType)
+        .limit(initialLimit)
+        .toArray();
 
-        retrievalResults.push({
-          chunk: {
-            id: result.id,
-            content: result.text,
-            metadata: {
-              ...metadata,
-              createdAt: new Date(metadata.createdAt),
-              updatedAt: metadata.updatedAt ? new Date(metadata.updatedAt) : undefined
-            },
-            chunkIndex: metadata.chunkIndex,
-            totalChunks: metadata.totalChunks,
-            embedding: result.vector ? Array.from(result.vector) : undefined
-          },
-          score,
-          relevance: score
-        });
+      let retrievalResults = filterRows(results as any[]);
 
-        if (retrievalResults.length >= topK) {
-          break;
-        }
+      // If metadata filters reduced results below topK and more rows exist in the table,
+      // expand the search window to cover all rows so matching documents are never missed.
+      if (hasFilters && retrievalResults.length < topK && initialLimit < totalRows) {
+        results = await this.table
+          .vectorSearch(queryVector)
+          .distanceType(distanceType)
+          .limit(totalRows)
+          .toArray();
+        retrievalResults = filterRows(results as any[]);
       }
 
       console.log(`[VectorStore] Found ${retrievalResults.length} results for query`);

@@ -99,11 +99,34 @@ const Menu: React.FC<{
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 mb-4 border-b border-[var(--yui-border)]" role="tablist">
+        <div
+          className="flex gap-1 mb-4 border-b border-[var(--yui-border)]"
+          role="tablist"
+          aria-label="Menu sections"
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+              e.preventDefault();
+              const nextTab =
+                e.key === 'Home'
+                  ? 'sessions'
+                  : e.key === 'End'
+                    ? 'agents'
+                    : activeTab === 'sessions'
+                      ? 'agents'
+                      : 'sessions';
+              setActiveTab(nextTab);
+              const nextButton = document.getElementById(`menu-tab-${nextTab}`);
+              nextButton?.focus();
+            }
+          }}
+        >
           <button
+            id="menu-tab-sessions"
             type="button"
             role="tab"
             aria-selected={activeTab === 'sessions'}
+            aria-controls="menu-panel-sessions"
+            tabIndex={activeTab === 'sessions' ? 0 : -1}
             onClick={() => setActiveTab('sessions')}
             className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'sessions'
@@ -114,9 +137,12 @@ const Menu: React.FC<{
             Sessions
           </button>
           <button
+            id="menu-tab-agents"
             type="button"
             role="tab"
             aria-selected={activeTab === 'agents'}
+            aria-controls="menu-panel-agents"
+            tabIndex={activeTab === 'agents' ? 0 : -1}
             onClick={() => setActiveTab('agents')}
             className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
               activeTab === 'agents'
@@ -131,7 +157,7 @@ const Menu: React.FC<{
         {/* Content */}
         <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           {activeTab === 'sessions' && (
-            <div>
+            <div id="menu-panel-sessions" role="tabpanel" aria-labelledby="menu-tab-sessions">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-medium text-[var(--yui-ink-muted)]">Sessions</h3>
                 <button
@@ -260,7 +286,7 @@ const Menu: React.FC<{
           )}
 
           {activeTab === 'agents' && (
-            <div>
+            <div id="menu-panel-agents" role="tabpanel" aria-labelledby="menu-tab-agents">
               <h3 className="text-sm font-medium text-[var(--yui-ink-muted)] mb-3">Available Agents</h3>
               <div className="space-y-2.5">
                 {availableAgents.map((agent) => {

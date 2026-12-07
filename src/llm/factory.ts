@@ -13,6 +13,29 @@ const DEFAULT_PROVIDER_MODELS: Record<string, string> = {
   anthropic: 'claude-haiku-4-5-20251001'
 };
 
+export function resolveLLMExecutorConfig(
+  agentId: string,
+  options?: Partial<AIExecutorOptions>
+): AIExecutorOptions {
+  const defaultProvider = process.env.DEFAULT_LLM_PROVIDER?.trim() || 'openai';
+  const envDefaultModel = process.env.DEFAULT_LLM_MODEL?.trim();
+  const provider = options?.provider || defaultProvider;
+  const useEnvModel = Boolean(envDefaultModel && (!options?.provider || options.provider === defaultProvider));
+  const resolvedModel =
+    options?.model ||
+    (useEnvModel ? envDefaultModel : undefined) ||
+    DEFAULT_PROVIDER_MODELS[provider] ||
+    envDefaultModel ||
+    DEFAULT_PROVIDER_MODELS.openai;
+
+  return {
+    agentId,
+    ...options,
+    provider,
+    model: resolvedModel
+  };
+}
+
 // Factory function implementation
 export function createAIExecutor(agentId: string, options?: Partial<AIExecutorOptions>): AIExecutor {
   // During tests, always throw an error to trigger mock executor usage
@@ -20,20 +43,7 @@ export function createAIExecutor(agentId: string, options?: Partial<AIExecutorOp
     throw new Error('AIExecutor implementation not available, using mock executor');
   }
 
-  const defaultProvider = process.env.DEFAULT_LLM_PROVIDER || 'openai';
-  const defaultModel = process.env.DEFAULT_LLM_MODEL || DEFAULT_PROVIDER_MODELS[defaultProvider] || DEFAULT_PROVIDER_MODELS.openai;
-
-  const config = {
-    agentId,
-    provider: defaultProvider,
-    ...options
-  };
-
-  // If model config is not provided in options, use default
-  if (!config.provider || !config.model) {
-    config.provider = config.provider || defaultProvider;
-    config.model = config.model || DEFAULT_PROVIDER_MODELS[config.provider] || defaultModel;
-  }
+  const config = resolveLLMExecutorConfig(agentId, options);
 
   console.log(JSON.stringify(config));
 

@@ -81,4 +81,43 @@ describe('VectorStore (@lancedb/lancedb)', () => {
     const afterDelete = await store.search([1, 0, 0, 0], { topK: 5, minScore: 0.8 });
     expect(afterDelete).toHaveLength(0);
   });
+
+  it('retains full recall with metadata filters when >20 non-matching neighbors are closer', async () => {
+    const distractors: DocumentChunk[] = Array.from({ length: 24 }, (_, idx) => ({
+      id: `distractor-${idx}`,
+      content: `Session history chunk ${idx}`,
+      embedding: [1, 0, 0, 0],
+      chunkIndex: idx,
+      totalChunks: 24,
+      metadata: {
+        source: `session-${idx}`,
+        sourceType: 'session-history',
+        sessionId: `session-${idx}`,
+        createdAt: new Date('2026-12-01T00:00:00Z')
+      }
+    }));
+
+    const target: DocumentChunk = {
+      id: 'target-local-file',
+      content: 'Target local file document',
+      embedding: [0, 1, 0, 0],
+      chunkIndex: 0,
+      totalChunks: 1,
+      metadata: {
+        source: 'notes.md',
+        sourceType: 'local-file',
+        createdAt: new Date('2026-12-02T00:00:00Z')
+      }
+    };
+
+    await store.addChunks([...distractors, target]);
+
+    const filtered = await store.search([1, 0, 0, 0], {
+      topK: 1,
+      filters: { sourceType: ['local-file'] }
+    });
+
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].chunk.id).toBe('target-local-file');
+  });
 });

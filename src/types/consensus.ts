@@ -1,6 +1,6 @@
 import type { Message } from './index.js';
 
-export type ConsensusParseStatus = 'parsed' | 'recovered' | 'fallback' | 'error';
+export type ConsensusParseStatus = 'parsed' | 'recovered' | 'estimated' | 'fallback' | 'error';
 
 export interface ConsensusIndicator {
   agentId: string;

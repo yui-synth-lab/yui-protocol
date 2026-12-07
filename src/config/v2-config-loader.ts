@@ -59,8 +59,8 @@ export class V2ConfigLoader {
     let envMaxTokens: number | undefined;
     if (envMaxTokensRaw) {
       const parsed = Number(envMaxTokensRaw);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        envMaxTokens = Math.floor(parsed);
+      if (Number.isInteger(parsed) && parsed >= 1) {
+        envMaxTokens = parsed;
       } else {
         console.warn(`[V2Config] Invalid ${prefix}_MAX_TOKENS="${envMaxTokensRaw}", ignoring`);
       }
